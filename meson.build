@@ -96,7 +96,6 @@ endif
 # it is not an error and silently tolerated
 if cc.get_argument_syntax() != 'msvc'
     optional_arguments += [
-        '-mno-ms-bitfields',
         '-Wsign-compare',
         '-Wundef',
         '-Wpointer-arith',
