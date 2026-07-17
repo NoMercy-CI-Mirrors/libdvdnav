@@ -100,7 +100,7 @@ build-android:
         - amd64
     script:
         - git clone --branch master --depth 1 https://code.videolan.org/videolan/libdvdread.git subprojects/libdvdread
-        - meson setup build -Dwarning_level=2 --cross-file package/crossfiles/${CROSSFILE}.meson
+        - meson setup build --cross-file package/crossfiles/${CROSSFILE}.meson
         - meson compile -C build
     parallel:
         matrix:
