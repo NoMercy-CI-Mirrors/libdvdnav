@@ -1,0 +1,73 @@
+Playing a DVD-Audio disc
+========================
+
+A DVD-Audio disc is opened by giving the dvdnav_open family a path whose last
+part is AUDIO_TS, the way one ending in VIDEO_TS names the video zone. It names
+the zone and needs no such directory, so an image or a device takes it too. The
+path without the suffix is unchanged and stays DVD-Video, so nothing an existing
+player does can start an audio session by accident, and a stream open, which has
+no path, stays DVD-Video as well.
+
+A disc that also carries video title sets is a hybrid. Which kind a disc is
+gets detected rather than chosen. The title list comes from the audio-only title
+table, or from the audio title table when the former lists no audio. Video titles
+are reached through the menus.
+
+
+What plays
+
+An audio session reads from four places, and says which one it is reading from
+with a DVDNAV_DVDA_SOURCE_CHANGE event before the first block of each:
+
+  AUDIO_TS.VOB    the album menu, a table of program chains like a video
+                  manager menu, with buttons that pick a track or turn to
+                  another page
+  ATS_XX_N.AOB    the music. These files never hold menus and no nav packs are
+                  read from them
+  AUDIO_SV.VOB    the still pictures shown while a track plays, which may carry
+                  buttons of their own
+  the video zone  a title of a video title set, either because the title table
+                  named one or because the audio title set it named has no
+                  audio objects of its own
+
+The album menu and the stills take turns with the music inside one track. The
+event's preserve flags say what survives the switch: across a still the player
+keeps all of its elementary streams, so the music is not torn down to put a
+picture on screen. Entering or leaving the album menu is a full transition and
+the flags say so.
+
+
+Titles and parts
+
+A title is a row of the disc's title table. A part is a program of an audio
+title, or a chapter of a video one. The pointer records inside a program are
+not public parts; a player will see fewer parts here than a tool that walks the
+audio title set itself.
+
+
+What is not supported
+
+Program play, and the Subpicture, Audio, Angle and Part menus, return
+DVDNAV_STATUS_ERR on an audio session. DVD-Audio has none of them: its
+play operations are title group, track and time play, and the album menu is the
+only menu.
+
+The same goes for angles, because the album menu forbids an angle block. A
+video title can have one, so the angle calls answer while a video title plays
+on the DVD-Video machine. That is also the only time anything that reads that
+machine works. dvdnav_is_domain_fp, _vmgm, _vtsm and _vts all report false on
+an audio session.
+
+What does work on an audio session: dvdnav_time_play starts a title at a
+given time. Time search and sector search both seek inside the title that is
+playing, and both count in 90 kHz units of time, because the chapter marks are
+times and sectors are not a constant share of the title. dvdnav_go_up goes up
+from an album menu page, or returns to the resume position when the page has
+no page above it.
+
+A disc with no album menu starts playing its first track.
+
+Still slideshows that run on a timer rather than under the listener's control
+turn their own pages. Each display list record names the track it belongs to
+and the time in that track at which it is shown, so several programs can share
+one run of records and take their own pictures out of it.

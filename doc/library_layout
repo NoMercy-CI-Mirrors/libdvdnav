@@ -25,6 +25,17 @@ highlight.c		DVD menu highlight handling
 settings.c		libdvdnav customizing
 remap.[ch]		user defined reorganization of VOBU playback order
 
+DVD-Audio (subdirectory audio)
+---------
+
+audio_nav.[ch]		opening a DVD-Audio disc, its title list, and the
+			audio state hung off the library handle
+audio_menu.c		the album menu: its pages, their commands and buttons
+audio_title.c		the music, the still pictures shown over it, and the
+			video zone titles an audio title can play instead
+
+See doc/dvd_audio for what a player sees.
+
 DVD virtual machine (subdirectory vm)
 -------------------
 

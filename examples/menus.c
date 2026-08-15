@@ -66,7 +66,6 @@ int main(int argc, char **argv) {
       dvdnav_audio_language_select(dvdnav, DVD_LANGUAGE) != DVDNAV_STATUS_OK ||
       dvdnav_spu_language_select(dvdnav, DVD_LANGUAGE) != DVDNAV_STATUS_OK) {
     printf("Error on setting languages: %s\n", dvdnav_err_to_string(dvdnav));
-    return 2;
   }
 
   /* set the PGC positioning flag to have position information relatively to the
@@ -245,6 +244,12 @@ int main(int argc, char **argv) {
 	   * which has traveled through the fifos. See the notes above. */
 	  dvdnav_button_select_and_activate(dvdnav, pci, button);
 	}
+      }
+      break;
+    case DVDNAV_DVDA_SOURCE_CHANGE:
+      {
+	dvdnav_dvda_source_event_t *source_event = (dvdnav_dvda_source_event_t *)buf;
+	printf("Playing source %d, flags 0x%02x\n", source_event->source, source_event->flags);
       }
       break;
     case DVDNAV_HOP_CHANNEL:
