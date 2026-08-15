@@ -89,6 +89,207 @@ static int audio_title_program_cells(const atsi_title_record_t *record,
   return *first >= 1 && *last <= record->nr_pointer_records && *last >= *first;
 }
 
+static const asvs_mat_t *audio_still_mat(const audio_nav_t *audio) {
+  return audio && audio->amgi ? audio->amgi->asvs_mat : NULL;
+}
+
+static int audio_still_total(const asvs_mat_t *mat) {
+  int total = 0;
+
+  for(unsigned i = 0; i < mat->asvs_nr_of_asvus && i < ASVU_GI_MAX_SIZE; i++)
+    total += mat->asvu_gi[i].asv_ns;
+
+  return total;
+}
+
+#define ASVU_ATR_COUNT 4
+
+static int audio_still_sector_of(const asvs_mat_t *mat, int still,
+                                 uint32_t *sector) {
+  if(still < 1 || !mat->asv_srpt || still > audio_still_total(mat))
+    return 0;
+
+  for(unsigned i = 0; i < mat->asvs_nr_of_asvus && i < ASVU_GI_MAX_SIZE; i++) {
+    const asvu_gi_t *unit = &mat->asvu_gi[i];
+
+    if(still < unit->first_abs_asvn || still >= unit->first_abs_asvn + unit->asv_ns)
+      continue;
+
+    *sector = unit->asvu_sa + mat->asv_srpt[still - 1].offset;
+    return 1;
+  }
+
+  return 0;
+}
+
+static const ats_pg_asv_pbi_srp_t *audio_still_program(const audio_nav_t *audio) {
+  const atsi_title_record_t *record = audio_title_record(audio);
+
+  if(!record || !record->ats_pg_asv_pbi_srp || !record->dlist
+     || audio->program < 1 || audio->program > record->nr_tracks)
+    return NULL;
+
+  return &record->ats_pg_asv_pbi_srp[audio->program - 1];
+}
+
+/* start_value and end_value are byte offsets into the display list table */
+/* they count from the start of the whole table so the program entries come first */
+static int audio_still_records(const audio_nav_t *audio, int *first, int *count) {
+  const atsi_title_record_t *record = audio_title_record(audio);
+  const ats_pg_asv_pbi_srp_t *program = audio_still_program(audio);
+  unsigned table;
+
+  if(!record || !program || program->end_value < program->start_value)
+    return 0;
+
+  table = (unsigned)record->nr_tracks * ATS_PG_ASV_PBI_SRP_SIZE;
+  if(program->start_value < table
+     || (program->start_value - table) % ASV_DLIST_SIZE != 0
+     || (program->end_value + 1u - program->start_value) % ASV_DLIST_SIZE != 0)
+    return 0;
+
+  *first = (int)((program->start_value - table) / ASV_DLIST_SIZE);
+  *count = (int)((program->end_value + 1u - program->start_value) / ASV_DLIST_SIZE);
+  return *count > 0;
+}
+
+/* the low 3 bits of the attribute say which sub-pictures exist */
+/* 011 is 4:3 only so one stream and 101 or 110 is wide plus one other so two */
+/* 111 is wide and both others so three */
+static int audio_still_spu_streams(const asvs_mat_t *mat, const asvu_gi_t *unit) {
+  if(unit->asvu_atrn >= ASVU_ATR_COUNT)
+    return 0;
+
+  switch(mat->asvu_atr[unit->asvu_atrn] & 0xff) {
+  case 0x03: return 1;
+  case 0x05: return 2;
+  default:   return 0;
+  }
+}
+
+static int audio_still_open(audio_nav_t *audio, int index) {
+  const atsi_title_record_t *record = audio_title_record(audio);
+  const ats_pg_asv_pbi_srp_t *program = audio_still_program(audio);
+  const asvs_mat_t *mat = audio_still_mat(audio);
+  const asv_dlist_t *entry;
+  const asvu_gi_t *unit;
+  uint32_t next;
+  int still;
+
+  if(!record || !program || !mat || index < 0 || index >= audio->still_count)
+    return 0;
+  if(program->asvu_n < 1 || program->asvu_n > mat->asvs_nr_of_asvus)
+    return 0;
+
+  entry = &record->dlist[audio->still_first + index];
+  unit = &mat->asvu_gi[program->asvu_n - 1];
+  still = unit->first_abs_asvn + entry->asv_number - 1;
+
+  if(!audio_still_sector_of(mat, still, &audio->still_block))
+    return 0;
+  if(audio_still_sector_of(mat, still + 1, &next) && next > audio->still_block)
+    audio->still_last = next - 1;
+  else
+    audio->still_last = mat->asv_ea;
+
+  if(audio->still_last < audio->still_block)
+    return 0;
+
+  audio->still_index = index;
+  audio->button = entry->fosl_btnn;
+  audio->registers.SPRM[8] = (uint16_t)(audio->button << 10);
+
+  audio->still_spu_count = audio_still_spu_streams(mat, unit);
+  audio->interactive = entry->fosl_btnn != 0 || audio->still_spu_count > 0;
+  audio->source = DVDNAV_DVDA_SOURCE_STILL;
+  audio->state_sent = 0;
+  audio->palette_pending = 1;
+  return 1;
+}
+
+void audio_still_start_button(audio_nav_t *audio, const pci_t *pci) {
+  if(!audio || !pci->hli.hl_gi.hli_ss || pci->hli.hl_gi.btn_ns == 0)
+    return;
+
+  audio->interactive = 1;
+  if(audio->button < 1)
+    audio->button = pci->hli.hl_gi.fosl_btnn;
+  if(audio->button < 1)
+    audio->button = 1;
+  if(audio->button > pci->hli.hl_gi.btn_ns)
+    audio->button = pci->hli.hl_gi.btn_ns;
+  audio->registers.SPRM[8] = (uint16_t)(audio->button << 10);
+}
+
+static int audio_still_start(audio_nav_t *audio) {
+  const ats_pg_asv_pbi_srp_t *program;
+
+  audio->still_count = 0;
+  audio->registers.SPRM[24] = 0;
+  if(!audio_still_mat(audio) || !audio_still_records(audio, &audio->still_first,
+                                                     &audio->still_count))
+    return 0;
+
+  program = audio_still_program(audio);
+  if(!program || program->dmod.order != 0)
+    goto fail;
+  audio->still_browsed = program->dmod.timing != 0;
+
+  if(!audio->stills) {
+    audio->stills = DVDOpenFile(audio->dvd, 1, DVD_READ_MENU_VOBS);
+    if(!audio->stills)
+      goto fail;
+  }
+
+  if(!audio_still_open(audio, 0))
+    goto fail;
+  return 1;
+
+fail:
+  audio->still_count = 0;
+  return 0;
+}
+
+int audio_still_show(audio_nav_t *audio, int number) {
+  if(!audio || !audio->stills || number < 1 || number > audio->still_count)
+    return 0;
+
+  return audio_still_open(audio, number - 1);
+}
+
+int audio_still_move(audio_nav_t *audio, int step) {
+  int index;
+
+  if(!audio || audio->still_count < 1 || !audio->stills)
+    return 0;
+
+  index = step ? audio->still_index + step : 0;
+  if(step && !audio->still_browsed)
+    return 0;
+  if(step > 0 && index >= audio->still_count)
+    index = 0;
+  if(index < 0 || index >= audio->still_count)
+    return 0;
+
+  return audio_still_open(audio, index);
+}
+
+audio_step_t audio_still_step(audio_nav_t *audio, uint32_t *sector) {
+  if(!audio || !audio->stills)
+    return AUDIO_STEP_ERROR;
+
+  if(audio->still_block <= audio->still_last) {
+    *sector = audio->still_block++;
+    return AUDIO_STEP_BLOCK;
+  }
+
+  audio->source = DVDNAV_DVDA_SOURCE_AUDIO;
+  audio->interactive = 0;
+  audio->button = 0;
+  audio->state_sent = 0;
+  return AUDIO_STEP_AGAIN;
+}
+
 static int audio_title_enter_cell(audio_nav_t *audio, int cell) {
   const atsi_title_record_t *record = audio_title_record(audio);
 
@@ -116,7 +317,11 @@ static int audio_title_enter_program(audio_nav_t *audio, int program) {
     (record->atsi_track_timestamp_rows[program - 1].prog_alloc_flags
      & PROGRAM_TIME_RESTARTS) != 0;
 
-  return audio_title_enter_cell(audio, first);
+  if(!audio_title_enter_cell(audio, first))
+    return 0;
+
+  audio_still_start(audio);
+  return 1;
 }
 
 void audio_title_close(audio_nav_t *audio) {
@@ -136,8 +341,13 @@ void audio_title_close(audio_nav_t *audio) {
     ifoClose(audio->atsi);
     audio->atsi = NULL;
   }
+  if(audio->stills) {
+    DVDCloseFile(audio->stills);
+    audio->stills = NULL;
+  }
   audio->ats = 0;
   audio->record = 0;
+  audio->still_count = 0;
 }
 
 audio_step_t audio_title_play(audio_nav_t *audio, int title, int part) {
@@ -172,13 +382,15 @@ audio_step_t audio_title_play(audio_nav_t *audio, int title, int part) {
     goto fail;
 
   audio->title = title;
-  audio->source = DVDNAV_DVDA_SOURCE_AUDIO;
-  audio->interactive = 0;
-  audio->state_sent = 0;
-  audio->button = 0;
   audio->still_seconds = 0;
   audio->link_pending = 0;
   audio->spins = 0;
+  if(audio->source != DVDNAV_DVDA_SOURCE_STILL) {
+    audio->source = DVDNAV_DVDA_SOURCE_AUDIO;
+    audio->interactive = 0;
+    audio->button = 0;
+  }
+  audio->state_sent = 0;
   audio->restart_time = 1;
 
   return AUDIO_STEP_AGAIN;

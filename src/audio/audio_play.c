@@ -36,13 +36,21 @@
 #include "logger.h"
 #include "read_cache.h"
 
-/* a nav pack carries the PCI in a private stream 2 packet of 0x3D4 bytes
- * at a fixed place in the sector
- * the substream id sits in the byte before the data navRead_PCI reads */
-static int audio_block_is_nav(const uint8_t *block) {
-  static const uint8_t header[7] = { 0x00, 0x00, 0x01, 0xbf, 0x03, 0xd4, 0x00 };
+/* a still pack header is shorter so the packet is searched for */
+/* the byte after the length is the substream id */
+/* 0x00 is a menu and 0x02 is a still */
+#define AUDIO_NAV_SEARCH_END 0x40
+#define AUDIO_NAV_MENU       0x00
+#define AUDIO_NAV_STILL      0x02
 
-  return memcmp(block + 0x26, header, sizeof(header)) == 0;
+static uint8_t *audio_block_nav_pci(uint8_t *block, uint8_t substream) {
+  static const uint8_t start[4] = { 0x00, 0x00, 0x01, 0xbf };
+
+  for(int i = 0x0e; i < AUDIO_NAV_SEARCH_END; i++)
+    if(memcmp(block + i, start, sizeof(start)) == 0 && block[i + 6] == substream)
+      return block + i + 7;
+
+  return NULL;
 }
 
 /* btnit holds 36 buttons and btn_ns comes straight off the disc */
@@ -82,6 +90,8 @@ dvdnav_status_t dvdnav_audio_next_block(dvdnav_t *this, uint8_t **buf,
 
       audio_nav_describe(audio, state);
       audio->state_sent = 1;
+      if(audio->source == DVDNAV_DVDA_SOURCE_AUDIO)
+        audio->restart_time = 0;
       (*event) = DVDNAV_DVDA_SOURCE_CHANGE;
       (*len) = sizeof(*state);
       return DVDNAV_STATUS_OK;
@@ -106,13 +116,10 @@ dvdnav_status_t dvdnav_audio_next_block(dvdnav_t *this, uint8_t **buf,
     }
 
     if(audio->palette_pending) {
-      const pgc_t *pgc = audio_menu_page(audio, audio->page);
-
       audio->palette_pending = 0;
-      if(pgc) {
+      if(audio_nav_palette(audio, (uint32_t *)*buf)) {
         (*event) = DVDNAV_SPU_CLUT_CHANGE;
-        (*len) = sizeof(pgc->palette);
-        memcpy(*buf, pgc->palette, sizeof(pgc->palette));
+        (*len) = AUDIO_PALETTE_SIZE * sizeof(uint32_t);
         return DVDNAV_STATUS_OK;
       }
     }
@@ -135,17 +142,29 @@ dvdnav_status_t dvdnav_audio_next_block(dvdnav_t *this, uint8_t **buf,
         return DVDNAV_STATUS_ERR;
       }
       (*len) = DVD_VIDEO_LB_LEN;
-      if(audio->source != DVDNAV_DVDA_SOURCE_AUDIO && audio_block_is_nav(*buf)) {
-        navRead_PCI(&this->pci, *buf + 0x2d);
-        audio_nav_clamp_buttons(&this->pci);
-        audio_menu_start_button(audio, &this->pci);
-        if(audio->hl_pending) {
-          this->position_current.button = -1;
-          audio->hl_pending = 0;
+      (*event) = DVDNAV_BLOCK_OK;
+      if(audio->source == DVDNAV_DVDA_SOURCE_MENU) {
+        uint8_t *pci = audio_block_nav_pci(*buf, AUDIO_NAV_MENU);
+
+        if(pci) {
+          navRead_PCI(&this->pci, pci);
+          audio_nav_clamp_buttons(&this->pci);
+          audio_menu_start_button(audio, &this->pci);
+          if(audio->hl_pending) {
+            this->position_current.button = -1;
+            audio->hl_pending = 0;
+          }
+          (*event) = DVDNAV_NAV_PACKET;
         }
-        (*event) = DVDNAV_NAV_PACKET;
-      } else {
-        (*event) = DVDNAV_BLOCK_OK;
+      } else if(audio->source == DVDNAV_DVDA_SOURCE_STILL) {
+        uint8_t *pci = audio_block_nav_pci(*buf, AUDIO_NAV_STILL);
+
+        if(pci) {
+          navRead_ASV_PCI(&this->pci, pci);
+          audio_nav_clamp_buttons(&this->pci);
+          audio_still_start_button(audio, &this->pci);
+          (*event) = DVDNAV_NAV_PACKET;
+        }
       }
       return DVDNAV_STATUS_OK;
 

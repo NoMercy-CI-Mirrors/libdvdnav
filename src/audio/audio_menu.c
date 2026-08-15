@@ -343,6 +343,14 @@ audio_step_t audio_menu_open_page(audio_nav_t *audio, int page) {
   audio->block = 1;
   audio->cell_last = 0;
   audio->still_seconds = 0;
+  audio->still_count = 0;
+
+  if(audio->source != DVDNAV_DVDA_SOURCE_MENU) {
+    audio_title_close(audio);
+    audio->source = DVDNAV_DVDA_SOURCE_MENU;
+    audio->interactive = 1;
+    audio->state_sent = 0;
+  }
 
   if(!audio_menu_seat(audio))
     return AUDIO_STEP_ERROR;

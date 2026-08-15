@@ -78,7 +78,7 @@ typedef struct {
 
 /* the VM registers */
 typedef struct {
-  uint16_t SPRM[24];
+  uint16_t SPRM[25]; /* the last one is only used by DVD-Audio */
   uint16_t GPRM[16];
   uint8_t  GPRM_mode[16];  /* Need to have some thing to indicate normal/counter mode for every GPRM */
   struct timeval GPRM_time[16]; /* For counter mode */

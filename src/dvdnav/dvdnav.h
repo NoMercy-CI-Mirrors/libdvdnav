@@ -469,10 +469,31 @@ typedef struct {
 DVDNAV_API dvdnav_status_t dvdnav_get_dvda_downmix(dvdnav_t *self,
                                                    dvdnav_dvda_downmix_t *downmix);
 
-/* gives the title group a title belongs to from 1 to 9
- * title is the number the title calls use from 1
- * aott is set to nonzero when the title comes from the audio only title table
- * fails on a DVD-Video handle or for a title this disc does not have */
+/* how a still picture comes on and goes off */
+typedef struct {
+  int      start_mode;   /* how the picture comes on
+                            0 cut in
+                            1 fade in
+                            2 dissolve
+                            3 to 8 wipes
+                            9 to 15 reserved */
+  int64_t  start_ticks;  /* how long the start effect lasts in 90 kHz ticks */
+  int      end_mode;     /* how the picture goes off
+                            0 cut out
+                            1 fade out
+                            2 dissolve
+                            3 to 8 wipes
+                            9 to 15 reserved */
+  int64_t  end_ticks;    /* how long the end effect lasts in 90 kHz ticks */
+} dvdnav_dvda_effect_t;
+
+/* gives the effects of the still picture on screen
+ * the period is counted in units of 8 video frames
+ * and the frame is 1/29.97 s on a 525/60 disc and 1/25 s on a 625/50 one
+ * fails on a DVD-Video handle or when no still is shown */
+DVDNAV_API dvdnav_status_t dvdnav_get_dvda_still_effect(dvdnav_t *self,
+                                                        dvdnav_dvda_effect_t *effect);
+
 /*
  * Play the specified amount of parts of the specified title of
  * the DVD then STOP.

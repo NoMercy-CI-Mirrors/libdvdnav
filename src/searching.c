@@ -387,11 +387,11 @@ dvdnav_status_t dvdnav_prev_pg_search(dvdnav_t *this) {
     dvdnav_status_t status;
 
     pthread_mutex_lock(&this->vm_lock);
-    status = audio_menu_move_page(this->audio, -1) ? DVDNAV_STATUS_OK
-                                                   : DVDNAV_STATUS_ERR;
+    status = audio_nav_move(this->audio, -1) ? DVDNAV_STATUS_OK
+                                             : DVDNAV_STATUS_ERR;
     pthread_mutex_unlock(&this->vm_lock);
     if (status == DVDNAV_STATUS_ERR)
-      printerr("There is no previous album menu page.");
+      printerr("There is nothing before this.");
     return status;
   }
 
@@ -427,11 +427,11 @@ dvdnav_status_t dvdnav_top_pg_search(dvdnav_t *this) {
     dvdnav_status_t status;
 
     pthread_mutex_lock(&this->vm_lock);
-    status = audio_menu_move_page(this->audio, 0) ? DVDNAV_STATUS_OK
-                                                   : DVDNAV_STATUS_ERR;
+    status = audio_nav_move(this->audio, 0) ? DVDNAV_STATUS_OK
+                                             : DVDNAV_STATUS_ERR;
     pthread_mutex_unlock(&this->vm_lock);
     if (status == DVDNAV_STATUS_ERR)
-      printerr("There is no first album menu page.");
+      printerr("There is no first page to go back to.");
     return status;
   }
 
@@ -469,11 +469,11 @@ dvdnav_status_t dvdnav_next_pg_search(dvdnav_t *this) {
     dvdnav_status_t status;
 
     pthread_mutex_lock(&this->vm_lock);
-    status = audio_menu_move_page(this->audio, 1) ? DVDNAV_STATUS_OK
-                                                   : DVDNAV_STATUS_ERR;
+    status = audio_nav_move(this->audio, 1) ? DVDNAV_STATUS_OK
+                                             : DVDNAV_STATUS_ERR;
     pthread_mutex_unlock(&this->vm_lock);
     if (status == DVDNAV_STATUS_ERR)
-      printerr("There is no next album menu page.");
+      printerr("There is nothing after this.");
     return status;
   }
 
@@ -1588,6 +1588,24 @@ dvdnav_status_t dvdnav_get_dvda_downmix(dvdnav_t *this, dvdnav_dvda_downmix_t *d
       downmix->right[i] = downmix_gain(table->dm_coef[i].right);
     }
     ok = 1;
+  }
+  pthread_mutex_unlock(&this->vm_lock);
+  return ok ? DVDNAV_STATUS_OK : DVDNAV_STATUS_ERR;
+}
+
+dvdnav_status_t dvdnav_get_dvda_still_effect(dvdnav_t *this, dvdnav_dvda_effect_t *effect) {
+  int ok;
+
+  if(!this || !effect || !this->audio)
+    return DVDNAV_STATUS_ERR;
+
+  pthread_mutex_lock(&this->vm_lock);
+  ok = this->audio->still_count > 0 && this->audio->still_frame_ticks > 0;
+  if(ok) {
+    effect->start_mode = this->audio->still_effect[0];
+    effect->start_ticks = (int64_t)this->audio->still_effect[1] * 8 * this->audio->still_frame_ticks;
+    effect->end_mode = this->audio->still_effect[2];
+    effect->end_ticks = (int64_t)this->audio->still_effect[3] * 8 * this->audio->still_frame_ticks;
   }
   pthread_mutex_unlock(&this->vm_lock);
   return ok ? DVDNAV_STATUS_OK : DVDNAV_STATUS_ERR;

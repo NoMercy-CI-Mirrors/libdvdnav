@@ -1494,8 +1494,14 @@ int8_t dvdnav_get_active_audio_stream(dvdnav_t *this) {
 int8_t dvdnav_get_active_spu_stream(dvdnav_t *this) {
   if (!DVDNAV_ANSWERS(this, GET_ACTIVE_SPU_STREAM))
     return -1;
-
   int8_t        retval;
+
+  if(this->audio) {
+    pthread_mutex_lock(&this->vm_lock);
+    retval = (int8_t)audio_nav_spu_stream(this->audio);
+    pthread_mutex_unlock(&this->vm_lock);
+    return retval;
+  }
 
   if(!this->started) {
     printerr("Virtual DVD machine not started.");

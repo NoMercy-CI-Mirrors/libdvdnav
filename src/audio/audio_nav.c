@@ -131,17 +131,78 @@ dvd_file_t *audio_nav_source_file(const audio_nav_t *audio) {
   if(!audio)
     return NULL;
 
-  return audio->source == DVDNAV_DVDA_SOURCE_AUDIO ? audio->aob : audio->menu;
+  switch(audio->source) {
+  case DVDNAV_DVDA_SOURCE_AUDIO:  return audio->aob;
+  case DVDNAV_DVDA_SOURCE_STILL: return audio->stills;
+  default:                       return audio->menu;
+  }
 }
 
 audio_step_t audio_nav_step(audio_nav_t *audio, uint32_t *sector) {
   if(!audio)
     return AUDIO_STEP_ERROR;
 
-  if(audio->source == DVDNAV_DVDA_SOURCE_AUDIO && !audio->link_pending)
-    return audio_title_step(audio, sector);
+  if(audio->link_pending)
+    return audio_menu_step(audio, sector);
 
-  return audio_menu_step(audio, sector);
+  switch(audio->source) {
+  case DVDNAV_DVDA_SOURCE_AUDIO:  return audio_title_step(audio, sector);
+  case DVDNAV_DVDA_SOURCE_STILL: return audio_still_step(audio, sector);
+  default:                       return audio_menu_step(audio, sector);
+  }
+}
+
+int audio_nav_move(audio_nav_t *audio, int step) {
+  if(!audio)
+    return 0;
+
+  if(audio->source == DVDNAV_DVDA_SOURCE_MENU)
+    return audio_menu_move_page(audio, step);
+
+  if(audio->still_browsed && audio->still_count > 1)
+    return audio_still_move(audio, step);
+
+  return audio_title_play(audio, audio->title,
+                          audio->program >= 1 ? audio->program : 1) == AUDIO_STEP_AGAIN;
+}
+
+/* SPRM 2 is reserved on audio discs */
+/* the video side keeps the wanted sub-picture stream there */
+/* so the same bits are used here */
+int audio_nav_spu_stream(const audio_nav_t *audio) {
+  int stream;
+
+  if(!audio || audio->source != DVDNAV_DVDA_SOURCE_STILL
+     || audio->still_spu_count < 1)
+    return -1;
+
+  stream = audio->registers.SPRM[2] & 0x1f;
+  if(stream >= audio->still_spu_count)
+    stream = 0;
+
+  /* bit 7 is how the video side says forced display only */
+  return (audio->registers.SPRM[2] & 0x40) ? stream : (stream | 0x80);
+}
+
+int audio_nav_palette(const audio_nav_t *audio, uint32_t *dest) {
+  const pgc_t *pgc;
+
+  if(!audio)
+    return 0;
+
+  if(audio->source == DVDNAV_DVDA_SOURCE_STILL) {
+    if(!audio->amgi || !audio->amgi->asvs_mat)
+      return 0;
+    memcpy(dest, audio->amgi->asvs_mat->sp_plt,
+           AUDIO_PALETTE_SIZE * sizeof(*dest));
+    return 1;
+  }
+
+  pgc = audio_menu_page(audio, audio->page);
+  if(!pgc)
+    return 0;
+  memcpy(dest, pgc->palette, AUDIO_PALETTE_SIZE * sizeof(*dest));
+  return 1;
 }
 
 void audio_nav_describe(const audio_nav_t *audio,
@@ -150,7 +211,18 @@ void audio_nav_describe(const audio_nav_t *audio,
   state->source = audio->source;
   if(audio->interactive)
     state->flags |= DVDNAV_DVDA_INTERACTIVE;
-  state->flags |= DVDNAV_DVDA_RESET_PTS;
+
+  if(audio->still_count > 0
+     && (audio->source == DVDNAV_DVDA_SOURCE_AUDIO
+         || audio->source == DVDNAV_DVDA_SOURCE_STILL)) {
+    state->flags |= DVDNAV_DVDA_KEEP_VIDEO | DVDNAV_DVDA_KEEP_AUDIO;
+    if(audio->source == DVDNAV_DVDA_SOURCE_AUDIO)
+      state->flags |= DVDNAV_DVDA_KEEP_SPU;
+    if(audio->restart_time)
+      state->flags |= DVDNAV_DVDA_RESET_PTS;
+  } else {
+    state->flags |= DVDNAV_DVDA_RESET_PTS;
+  }
 }
 
 static void audio_nav_unload(audio_nav_t *audio) {

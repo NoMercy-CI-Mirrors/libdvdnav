@@ -84,6 +84,17 @@ typedef struct audio_nav_s {
   int           restart_time;   /* the program starts a new timeline */
   int           cell_sent;
 
+  dvd_file_t   *stills;         /* AUDIO_SV.VOB, shown while the music plays */
+  int           still_first;    /* first display list record of the program */
+  int           still_count;    /* how many stills the program has */
+  int           still_index;    /* which of them is on screen */
+  int           still_effect[4]; /* start mode and start period and end mode and end period of the current still */
+  int           still_frame_ticks; /* 90 kHz ticks of one video frame for the still's TV system */
+  int           still_browsed;  /* the listener steps through them */
+  uint32_t      still_block;
+  uint32_t      still_last;
+  int           still_spu_count;
+
   int           cell;
   uint32_t      block;
   uint32_t      cell_last;
@@ -97,6 +108,7 @@ typedef struct audio_nav_s {
   int           taken;
   link_t        link;
   int           link_pending;
+  int           link_still;    /* the queued link counts stills not programs */
   int           spins;
   int           state_sent;
   int           hop_pending;
@@ -159,6 +171,8 @@ int audio_nav_start(audio_nav_t *audio);
 
 dvd_file_t *audio_nav_source_file(const audio_nav_t *audio);
 
+int audio_nav_move(audio_nav_t *audio, int step);
+
 audio_step_t audio_nav_step(audio_nav_t *audio, uint32_t *sector);
 
 int audio_nav_title_count(const audio_nav_t *audio);
@@ -188,6 +202,14 @@ audio_step_t audio_title_play(audio_nav_t *audio, int title, int part);
 
 audio_step_t audio_title_step(audio_nav_t *audio, uint32_t *sector);
 
+audio_step_t audio_still_step(audio_nav_t *audio, uint32_t *sector);
+
+void audio_still_start_button(audio_nav_t *audio, const pci_t *pci);
+
+int audio_still_move(audio_nav_t *audio, int step);
+
+int audio_still_show(audio_nav_t *audio, int number);
+
 void audio_title_close(audio_nav_t *audio);
 
 int audio_menu_move_page(audio_nav_t *audio, int step);
@@ -202,5 +224,13 @@ int audio_menu_eval(audio_nav_t *audio, const vm_cmd_t *cmds, int nr,
                     link_t *link);
 
 int audio_menu_accepts_buttons(const audio_nav_t *audio);
+
+#define AUDIO_PALETTE_SIZE 16
+
+/* a still is coloured by the ASVS palette not the menu page one */
+int audio_nav_palette(const audio_nav_t *audio, uint32_t *dest);
+
+/* the stream the disc asked for with 0x80 set when it is to stay hidden */
+int audio_nav_spu_stream(const audio_nav_t *audio);
 
 #endif /* LIBDVDNAV_AUDIO_NAV_H */
