@@ -128,6 +128,9 @@ static dvdnav_status_t dvdnav_scan_admap(dvdnav_t *this, int32_t domain, uint32_
    only the cell times */
 dvdnav_status_t dvdnav_time_search(dvdnav_t *this,
                                    uint64_t time) {
+  if (!DVDNAV_ANSWERS(this, TIME_SEARCH))
+    return DVDNAV_STATUS_ERR;
+
 
   uint64_t target = time;
   uint64_t length = 0;
@@ -211,6 +214,9 @@ dvdnav_status_t dvdnav_time_search(dvdnav_t *this,
 
 dvdnav_status_t dvdnav_sector_search(dvdnav_t *this,
                                      int64_t offset, int32_t origin) {
+  if (!DVDNAV_ANSWERS(this, SECTOR_SEARCH))
+    return DVDNAV_STATUS_ERR;
+
   uint32_t target = 0;
   uint32_t current_pos;
   uint32_t cur_sector;
@@ -536,6 +542,9 @@ fail:
 
 dvdnav_status_t dvdnav_get_position(dvdnav_t *this, uint32_t *pos,
                                     uint32_t *len) {
+  if (!DVDNAV_ANSWERS(this, GET_POSITION))
+    return DVDNAV_STATUS_ERR;
+
   uint32_t cur_sector;
   int32_t cell_nr, first_cell_nr, last_cell_nr;
   const cell_playback_t *cell;
@@ -603,6 +612,9 @@ dvdnav_status_t dvdnav_get_position(dvdnav_t *this, uint32_t *pos,
 dvdnav_status_t dvdnav_get_position_in_title(dvdnav_t *this,
                                              uint32_t *pos,
                                              uint32_t *len) {
+  if (!DVDNAV_ANSWERS(this, GET_POSITION_IN_TITLE))
+    return DVDNAV_STATUS_ERR;
+
   uint32_t cur_sector;
   uint32_t first_cell_nr;
   uint32_t last_cell_nr;
@@ -1329,6 +1341,9 @@ static int32_t dvdnav_find_vobu_by_cell_boundaries(dvdnav_t *this,
 /* -1: Before. Always jump to a time that is < time_in_pts_ticks */
 dvdnav_status_t dvdnav_jump_to_sector_by_time(dvdnav_t *this,
             uint64_t time_in_pts_ticks, int32_t mode) {
+  if (!DVDNAV_ANSWERS(this, JUMP_TO_SECTOR_BY_TIME))
+    return DVDNAV_STATUS_ERR;
+
   if (mode != JUMP_MODE_TIME_DEFAULT) return DVDNAV_STATUS_ERR;
   int32_t result = DVDNAV_STATUS_ERR;
   dvd_state_t *state = NULL;

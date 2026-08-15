@@ -117,6 +117,7 @@ typedef struct
  * the path without the suffix stays DVD-Video
  * it opens the video zone of a hybrid disc and fails on an audio-only one
  * titles and parts then come from the audio zone
+ * calls that need a video program return their empty or error value there
  * a stream open has no path and stays DVD-Video
  */
 DVDNAV_API dvdnav_status_t dvdnav_open(dvdnav_t **dest, const char *path);

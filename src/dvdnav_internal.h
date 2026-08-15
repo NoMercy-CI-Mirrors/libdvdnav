@@ -225,6 +225,59 @@ struct dvdnav_s {
 
 /** HELPER FUNCTIONS **/
 
+/* no virtual machine behind a DVD-Audio handle */
+/* the kinds of disc a call answers on */
+/* a video title started from the audio zone counts as DVD-Video */
+#define DVDNAV_ON_VIDEO 1
+#define DVDNAV_ON_AUDIO 2
+#define DVDNAV_ON_BOTH  (DVDNAV_ON_VIDEO | DVDNAV_ON_AUDIO)
+
+/* every call that depends on the kind of disc and where it answers */
+#define DVDNAV_DISC_CALLS(X) \
+  X(GET_TITLE_STRING,           DVDNAV_ON_BOTH) \
+  X(GET_SERIAL_STRING,          DVDNAV_ON_BOTH) \
+  X(GET_VOLID_STRING,           DVDNAV_ON_BOTH) \
+  X(GET_ANGLE_INFO,             DVDNAV_ON_BOTH) \
+  X(GET_NUMBER_OF_ANGLES,       DVDNAV_ON_BOTH) \
+  X(GET_ACTIVE_SPU_STREAM,      DVDNAV_ON_BOTH) \
+  X(GET_VIDEO_ASPECT,           DVDNAV_ON_VIDEO) \
+  X(GET_VIDEO_RESOLUTION,       DVDNAV_ON_VIDEO) \
+  X(GET_VIDEO_FORMAT,           DVDNAV_ON_VIDEO) \
+  X(GET_VIDEO_SCALE_PERMISSION, DVDNAV_ON_VIDEO) \
+  X(AUDIO_STREAM_TO_LANG,       DVDNAV_ON_VIDEO) \
+  X(AUDIO_STREAM_FORMAT,        DVDNAV_ON_VIDEO) \
+  X(AUDIO_STREAM_CHANNELS,      DVDNAV_ON_VIDEO) \
+  X(SPU_STREAM_TO_LANG,         DVDNAV_ON_VIDEO) \
+  X(GET_AUDIO_LOGICAL_STREAM,   DVDNAV_ON_VIDEO) \
+  X(GET_AUDIO_ATTR,             DVDNAV_ON_VIDEO) \
+  X(GET_SPU_LOGICAL_STREAM,     DVDNAV_ON_VIDEO) \
+  X(GET_SPU_ATTR,               DVDNAV_ON_VIDEO) \
+  X(GET_ACTIVE_AUDIO_STREAM,    DVDNAV_ON_VIDEO) \
+  X(TOGGLE_SPU_STREAM,          DVDNAV_ON_VIDEO) \
+  X(ANGLE_CHANGE,               DVDNAV_ON_VIDEO) \
+  X(GET_DISK_REGION_MASK,       DVDNAV_ON_VIDEO) \
+  X(SET_REGION_MASK,            DVDNAV_ON_VIDEO) \
+  X(SET_LANGUAGE,               DVDNAV_ON_VIDEO) \
+  X(WAIT_SKIP,                  DVDNAV_ON_VIDEO) \
+  X(PROGRAM_PLAY,               DVDNAV_ON_VIDEO) \
+  X(GO_UP,                      DVDNAV_ON_VIDEO) \
+  X(TIME_SEARCH,                DVDNAV_ON_VIDEO) \
+  X(GET_POSITION_IN_TITLE,      DVDNAV_ON_VIDEO) \
+  X(JUMP_TO_SECTOR_BY_TIME,     DVDNAV_ON_VIDEO) \
+  X(GET_CURRENT_TIME,           DVDNAV_ON_VIDEO) \
+  X(SECTOR_SEARCH,              DVDNAV_ON_VIDEO) \
+  X(GET_POSITION,               DVDNAV_ON_VIDEO)
+
+#define DVDNAV_CALL_ID(call, discs)    DVDNAV_CALL_##call,
+#define DVDNAV_CALL_DISCS(call, discs) discs,
+enum { DVDNAV_DISC_CALLS(DVDNAV_CALL_ID) DVDNAV_CALL_COUNT };
+static const uint8_t dvdnav_call_discs[] = { DVDNAV_DISC_CALLS(DVDNAV_CALL_DISCS) };
+
+/* a call returns its empty value when the disc is not in its row */
+#define DVDNAV_ANSWERS(this, call) \
+    (dvdnav_call_discs[DVDNAV_CALL_##call] \
+     & ((this)->audio ? DVDNAV_ON_AUDIO : DVDNAV_ON_VIDEO))
+
 /* converts a dvd_time_t to PTS ticks */
 DVDNAV_API int64_t dvdnav_convert_time(const dvd_time_t *time);
 

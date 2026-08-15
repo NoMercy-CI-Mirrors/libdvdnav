@@ -254,6 +254,13 @@ fail:
   return 0;
 }
 
+void vm_read_name(vm_t *vm, const char *device) {
+  /* a failed read leaves no name from an earlier disc */
+  vm->dvd_name[0] = vm->dvd_serial[0] = '\0';
+  if(dvd_read_name(vm, vm->dvd_name, vm->dvd_serial, device) != 1)
+    Log1(vm, "vm: the disc name was not read");
+}
+
 int ifoOpenNewVTSI(vm_t *vm, dvd_reader_t *dvd, int vtsN) {
   if(vm->state.vtsN == vtsN) {
     return 1; /*  We already have it */

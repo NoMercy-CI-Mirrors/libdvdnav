@@ -109,6 +109,9 @@ dvdnav_status_t dvdnav_dup(dvdnav_t **dest, dvdnav_t *src) {
   if (!this->vm)
     goto fail;
 
+  if (this->audio)
+    vm_read_name(this->vm, this->audio->path);
+
   this->path = strdup(src->path);
   if (!this->path)
     goto fail;
@@ -334,6 +337,8 @@ static dvdnav_status_t dvdnav_open_audio_common(dvdnav_t **dest,
   if(!this->path)
     goto fail;
 
+  vm_read_name(this->vm, root);
+
   this->cache = dvdnav_read_cache_new(this);
   if(!this->cache)
     goto fail;
@@ -408,6 +413,7 @@ dvdnav_status_t dvdnav_reset(dvdnav_t *this) {
       pthread_mutex_unlock(&this->vm_lock);
       return DVDNAV_STATUS_ERR;
     }
+    vm_read_name(this->vm, this->audio->path);
     pthread_mutex_unlock(&this->vm_lock);
     return dvdnav_clear(this);
   }
@@ -633,6 +639,9 @@ dvdnav_status_t dvdnav_get_next_block(dvdnav_t *this, uint8_t *buf,
 }
 
 int64_t dvdnav_get_current_time(dvdnav_t *this) {
+  if (!DVDNAV_ANSWERS(this, GET_CURRENT_TIME))
+    return 0;
+
   int i;
   int64_t tm=0;
   dvd_state_t *state = &this->vm->state;
@@ -1087,29 +1096,38 @@ dvdnav_status_t dvdnav_get_next_cache_block(dvdnav_t *this, uint8_t **buf,
 }
 
 dvdnav_status_t dvdnav_get_title_string(dvdnav_t *this, const char **title_str) {
+  if (!DVDNAV_ANSWERS(this, GET_TITLE_STRING))
+    return DVDNAV_STATUS_ERR;
   (*title_str) = this->vm->dvd_name;
   return DVDNAV_STATUS_OK;
 }
 
 dvdnav_status_t dvdnav_get_serial_string(dvdnav_t *this, const char **serial_str) {
+  if (!DVDNAV_ANSWERS(this, GET_SERIAL_STRING))
+    return DVDNAV_STATUS_ERR;
   (*serial_str) = this->vm->dvd_serial;
   return DVDNAV_STATUS_OK;
 }
 
 char * dvdnav_get_volid_string(dvdnav_t *this) {
-  if (!this || !this->vm || !this->vm->dvd) {
+  if (!this || !DVDNAV_ANSWERS(this, GET_VOLID_STRING))
+    return NULL;
+  dvd_reader_t *dvd = NULL;
+
+  if (this && this->vm)
+    dvd = this->audio ? this->audio->dvd : this->vm->dvd;
+  if (!dvd) {
     printerr("Invalid state, vm or reader not available.");
     return NULL;
   }
-
   char *volid_str = malloc(33);
   if (volid_str == NULL) {
     printerr("Insufficient memory available.");
     return NULL;
   }
 
-  if (DVDUDFVolumeInfo(this->vm->dvd, volid_str, 32, NULL, 0) == -1) {
-    if (DVDISOVolumeInfo(this->vm->dvd, volid_str, 33, NULL, 0) == -1) {
+  if (DVDUDFVolumeInfo(dvd, volid_str, 32, NULL, 0) == -1) {
+    if (DVDISOVolumeInfo(dvd, volid_str, 33, NULL, 0) == -1) {
       printerr("Failed to obtain volume id.");
       free(volid_str);
       return NULL;
@@ -1119,6 +1137,9 @@ char * dvdnav_get_volid_string(dvdnav_t *this) {
 }
 
 uint8_t dvdnav_get_video_aspect(dvdnav_t *this) {
+  if (!DVDNAV_ANSWERS(this, GET_VIDEO_ASPECT))
+    return -1;
+
   uint8_t         retval;
 
   if(!this->started) {
@@ -1133,6 +1154,9 @@ uint8_t dvdnav_get_video_aspect(dvdnav_t *this) {
   return retval;
 }
 dvdnav_status_t dvdnav_get_video_resolution(dvdnav_t *this, uint32_t *width, uint32_t *height) {
+  if (!DVDNAV_ANSWERS(this, GET_VIDEO_RESOLUTION))
+    return DVDNAV_STATUS_ERR;
+
   int w, h;
 
   if(!this->started) {
@@ -1150,6 +1174,9 @@ dvdnav_status_t dvdnav_get_video_resolution(dvdnav_t *this, uint32_t *width, uin
 }
 
 uint8_t dvdnav_get_video_scale_permission(dvdnav_t *this) {
+  if (!DVDNAV_ANSWERS(this, GET_VIDEO_SCALE_PERMISSION))
+    return -1;
+
   uint8_t         retval;
 
   if(!this->started) {
@@ -1171,6 +1198,8 @@ uint8_t dvdnav_get_video_format(dvdnav_t *this) {
     printerr("Passed a NULL pointer.");
     return -1;
   }
+  if (!DVDNAV_ANSWERS(this, GET_VIDEO_FORMAT))
+    return -1;
   if(!this->started) {
    printerr("Virtual DVD machine not started.");
    return -1;
@@ -1184,6 +1213,9 @@ uint8_t dvdnav_get_video_format(dvdnav_t *this) {
 }
 
 uint16_t dvdnav_audio_stream_to_lang(dvdnav_t *this, uint8_t stream) {
+  if (!DVDNAV_ANSWERS(this, AUDIO_STREAM_TO_LANG))
+    return 0xffff;
+
   audio_attr_t  attr;
 
   if(!this->started) {
@@ -1202,6 +1234,9 @@ uint16_t dvdnav_audio_stream_to_lang(dvdnav_t *this, uint8_t stream) {
 }
 
 uint16_t dvdnav_audio_stream_format(dvdnav_t *this, uint8_t stream) {
+  if (!DVDNAV_ANSWERS(this, AUDIO_STREAM_FORMAT))
+    return 0xffff;
+
   audio_attr_t  attr;
   uint16_t format;
 
@@ -1240,6 +1275,9 @@ uint16_t dvdnav_audio_stream_format(dvdnav_t *this, uint8_t stream) {
 }
 
 uint16_t dvdnav_audio_stream_channels(dvdnav_t *this, uint8_t stream) {
+  if (!DVDNAV_ANSWERS(this, AUDIO_STREAM_CHANNELS))
+    return 0xffff;
+
   audio_attr_t  attr;
 
   if(!this->started) {
@@ -1255,6 +1293,9 @@ uint16_t dvdnav_audio_stream_channels(dvdnav_t *this, uint8_t stream) {
 }
 
 uint16_t dvdnav_spu_stream_to_lang(dvdnav_t *this, uint8_t stream) {
+  if (!DVDNAV_ANSWERS(this, SPU_STREAM_TO_LANG))
+    return 0xffff;
+
   subp_attr_t  attr;
 
   if(!this->started) {
@@ -1273,6 +1314,8 @@ uint16_t dvdnav_spu_stream_to_lang(dvdnav_t *this, uint8_t stream) {
 }
 
 int8_t dvdnav_get_audio_logical_stream(dvdnav_t *this, uint8_t audio_num) {
+  if (!DVDNAV_ANSWERS(this, GET_AUDIO_LOGICAL_STREAM))
+    return -1;
   int8_t       retval;
 
   if(!this->started) {
@@ -1341,6 +1384,8 @@ int8_t dvdnav_get_number_of_streams(dvdnav_t *this, dvdnav_stream_type_t stream_
 }
 
 dvdnav_status_t dvdnav_get_audio_attr(dvdnav_t *this, uint8_t audio_num, audio_attr_t *audio_attr) {
+  if (!DVDNAV_ANSWERS(this, GET_AUDIO_ATTR))
+    return DVDNAV_STATUS_ERR;
   if(!this->started) {
     printerr("Virtual DVD machine not started.");
     return DVDNAV_STATUS_ERR;
@@ -1358,6 +1403,8 @@ dvdnav_status_t dvdnav_get_audio_attr(dvdnav_t *this, uint8_t audio_num, audio_a
 }
 
 int8_t dvdnav_get_spu_logical_stream(dvdnav_t *this, uint8_t subp_num) {
+  if (!DVDNAV_ANSWERS(this, GET_SPU_LOGICAL_STREAM))
+    return -1;
   int8_t       retval;
 
   if(!this->started) {
@@ -1378,6 +1425,8 @@ int8_t dvdnav_get_spu_logical_stream(dvdnav_t *this, uint8_t subp_num) {
 }
 
 dvdnav_status_t dvdnav_get_spu_attr(dvdnav_t *this, uint8_t audio_num, subp_attr_t *subp_attr) {
+  if (!DVDNAV_ANSWERS(this, GET_SPU_ATTR))
+    return DVDNAV_STATUS_ERR;
   if(!this->started) {
     printerr("Virtual DVD machine not started.");
     return DVDNAV_STATUS_ERR;
@@ -1394,6 +1443,8 @@ dvdnav_status_t dvdnav_get_spu_attr(dvdnav_t *this, uint8_t audio_num, subp_attr
 }
 
 int8_t dvdnav_get_active_audio_stream(dvdnav_t *this) {
+  if (!DVDNAV_ANSWERS(this, GET_ACTIVE_AUDIO_STREAM))
+    return -1;
   int8_t        retval;
 
   if(!this->started) {
@@ -1414,6 +1465,9 @@ int8_t dvdnav_get_active_audio_stream(dvdnav_t *this) {
 }
 
 int8_t dvdnav_get_active_spu_stream(dvdnav_t *this) {
+  if (!DVDNAV_ANSWERS(this, GET_ACTIVE_SPU_STREAM))
+    return -1;
+
   int8_t        retval;
 
   if(!this->started) {
@@ -1485,6 +1539,9 @@ dvdnav_status_t dvdnav_set_active_stream(dvdnav_t *this, uint8_t stream_num, dvd
 }
 
 dvdnav_status_t dvdnav_toggle_spu_stream(dvdnav_t *this, uint8_t visibility) {
+  if (!DVDNAV_ANSWERS(this, TOGGLE_SPU_STREAM))
+    return DVDNAV_STATUS_ERR;
+
   if(!this->started) {
     printerr("Virtual DVD machine not started.");
     return DVDNAV_STATUS_ERR;
@@ -1509,6 +1566,9 @@ dvdnav_status_t dvdnav_toggle_spu_stream(dvdnav_t *this, uint8_t visibility) {
 
 static int8_t dvdnav_is_domain(dvdnav_t *this, DVDDomain_t domain) {
   int8_t        retval;
+
+  if(this->audio)
+    return 0;
 
   if(!this->started) {
     printerr("Virtual DVD machine not started.");
@@ -1541,6 +1601,9 @@ int8_t dvdnav_is_domain_vts(dvdnav_t *this) {
 
 /* Generally delegate angle information handling to VM */
 dvdnav_status_t dvdnav_angle_change(dvdnav_t *this, int32_t angle) {
+  if (!DVDNAV_ANSWERS(this, ANGLE_CHANGE))
+    return DVDNAV_STATUS_ERR;
+
   int32_t num, current;
 
   pthread_mutex_lock(&this->vm_lock);
@@ -1560,6 +1623,15 @@ dvdnav_status_t dvdnav_angle_change(dvdnav_t *this, int32_t angle) {
 
 dvdnav_status_t dvdnav_get_angle_info(dvdnav_t *this, int32_t *current_angle,
                                       int32_t *number_of_angles) {
+  if (!DVDNAV_ANSWERS(this, GET_ANGLE_INFO))
+    return DVDNAV_STATUS_ERR;
+  if (this->audio) {
+    /* the audio zone has no angles */
+    *current_angle = 1;
+    *number_of_angles = 1;
+    return DVDNAV_STATUS_OK;
+  }
+
   pthread_mutex_lock(&this->vm_lock);
   vm_get_angle_info(this->vm, current_angle, number_of_angles);
   pthread_mutex_unlock(&this->vm_lock);
@@ -1568,6 +1640,9 @@ dvdnav_status_t dvdnav_get_angle_info(dvdnav_t *this, int32_t *current_angle,
 }
 
 dvdnav_status_t dvdnav_get_disk_region_mask(dvdnav_t *this, int32_t *region_mask) {
+  if (!DVDNAV_ANSWERS(this, GET_DISK_REGION_MASK))
+    return DVDNAV_STATUS_ERR;
+
   pthread_mutex_lock(&this->vm_lock);
   if (!this->vm || !this->vm->vmgi || !this->vm->vmgi->vmgi_mat) {
     printerr("Bad VM state.");

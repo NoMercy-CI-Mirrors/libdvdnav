@@ -118,6 +118,8 @@ dvd_reader_t *vm_get_dvd_reader(vm_t *vm);
 /* Basic Handling */
 int  vm_start(vm_t *vm);
 void vm_stop(vm_t *vm);
+/* fills the disc name and serial from a device or an image */
+void vm_read_name(vm_t *vm, const char *device);
 int  vm_reset(vm_t *vm, const char *dvdroot, void *priv,
               dvdnav_stream_cb *stream_cb);
 

@@ -41,6 +41,9 @@ dvdnav_status_t dvdnav_get_region_mask(dvdnav_t *this, int32_t *region) {
 }
 
 dvdnav_status_t dvdnav_set_region_mask(dvdnav_t *this, int32_t mask) {
+  if (!DVDNAV_ANSWERS(this, SET_REGION_MASK))
+    return DVDNAV_STATUS_ERR;
+
   pthread_mutex_lock(&this->vm_lock);
   this->vm->state.registers.SPRM[20] = (mask & 0xff);
   pthread_mutex_unlock(&this->vm_lock);
@@ -58,6 +61,9 @@ dvdnav_status_t dvdnav_get_readahead_flag(dvdnav_t *this, int32_t *flag) {
 }
 
 static dvdnav_status_t set_language_register(dvdnav_t *this, char *code, int reg) {
+  if (!DVDNAV_ANSWERS(this, SET_LANGUAGE))
+    return DVDNAV_STATUS_ERR;
+
   if(!code[0] || !code[1]) {
     printerr("Passed illegal language code.");
     return DVDNAV_STATUS_ERR;

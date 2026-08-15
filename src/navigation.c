@@ -48,6 +48,9 @@ dvdnav_status_t dvdnav_still_skip(dvdnav_t *this) {
 }
 
 dvdnav_status_t dvdnav_wait_skip(dvdnav_t *this) {
+  if (!DVDNAV_ANSWERS(this, WAIT_SKIP))
+    return DVDNAV_STATUS_ERR;
+
   this->sync_wait = 0;
   this->sync_wait_skip = 1;
 
@@ -115,6 +118,8 @@ dvdnav_status_t dvdnav_get_number_of_parts(dvdnav_t *this, int32_t title, int32_
 }
 
 dvdnav_status_t dvdnav_get_number_of_angles(dvdnav_t *this, int32_t title, int32_t *angles) {
+  if (!DVDNAV_ANSWERS(this, GET_NUMBER_OF_ANGLES))
+    return DVDNAV_STATUS_ERR;
   if (this->audio) {
     int found;
 
@@ -228,6 +233,9 @@ dvdnav_status_t dvdnav_title_play(dvdnav_t *this, int32_t title) {
 }
 
 dvdnav_status_t dvdnav_program_play(dvdnav_t *this, int32_t title, int32_t pgcn, int32_t pgn) {
+  if (!DVDNAV_ANSWERS(this, PROGRAM_PLAY))
+    return DVDNAV_STATUS_ERR;
+
   int32_t retval;
 
   pthread_mutex_lock(&this->vm_lock);
@@ -320,12 +328,17 @@ dvdnav_status_t dvdnav_time_play(dvdnav_t *this, int32_t title,
 
 dvdnav_status_t dvdnav_stop(dvdnav_t *this) {
   pthread_mutex_lock(&this->vm_lock);
-  this->vm->stopped = 1;
+  if (this->audio)
+    this->started = 0;
+  else
+    this->vm->stopped = 1;
   pthread_mutex_unlock(&this->vm_lock);
   return DVDNAV_STATUS_OK;
 }
 
 dvdnav_status_t dvdnav_go_up(dvdnav_t *this) {
+  if (!DVDNAV_ANSWERS(this, GO_UP))
+    return DVDNAV_STATUS_ERR;
   /* A nice easy function... delegate to the VM */
   int retval;
   pthread_mutex_lock(&this->vm_lock);
