@@ -89,6 +89,13 @@ static int audio_nav_load(audio_nav_t *audio) {
     audio->title_table = 2;
   }
 
+  if(audio_menu_page_count(audio) > 0) {
+    audio->page_button = calloc((size_t)audio_menu_page_count(audio),
+                                sizeof(*audio->page_button));
+    if(!audio->page_button)
+      return 0;
+  }
+
   audio->source = DVDNAV_DVDA_SOURCE_MENU;
   audio->interactive = 1;
   return 1;
@@ -137,6 +144,9 @@ static void audio_nav_unload(audio_nav_t *audio) {
     audio->vm = NULL;
   }
   audio_text_free(audio);
+  free(audio->page_button);
+  audio->page_button = NULL;
+
   if(audio->menu) {
     DVDCloseFile(audio->menu);
     audio->menu = NULL;

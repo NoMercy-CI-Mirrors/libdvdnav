@@ -100,6 +100,17 @@ dvdnav_status_t dvdnav_audio_next_block(dvdnav_t *this, uint8_t **buf,
       }
     }
 
+    if(audio->button > 0 && this->position_current.button != audio->button) {
+      dvdnav_highlight_event_t *hevent = (dvdnav_highlight_event_t *)*buf;
+
+      this->position_current.button = audio->button;
+      hevent->display = 1;
+      hevent->buttonN = (uint32_t)audio->button;
+      (*event) = DVDNAV_HIGHLIGHT;
+      (*len) = sizeof(*hevent);
+      return DVDNAV_STATUS_OK;
+    }
+
     switch(audio_menu_step(audio, &sector)) {
     case AUDIO_STEP_BLOCK:
       if(dvdnav_read_cache_block(this->cache, (int)sector, 1, buf) <= 0) {
@@ -111,6 +122,10 @@ dvdnav_status_t dvdnav_audio_next_block(dvdnav_t *this, uint8_t **buf,
         navRead_PCI(&this->pci, *buf + 0x2d);
         audio_nav_clamp_buttons(&this->pci);
         audio_menu_start_button(audio, &this->pci);
+        if(audio->hl_pending) {
+          this->position_current.button = -1;
+          audio->hl_pending = 0;
+        }
         (*event) = DVDNAV_NAV_PACKET;
       } else {
         (*event) = DVDNAV_BLOCK_OK;

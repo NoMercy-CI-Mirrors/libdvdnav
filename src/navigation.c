@@ -150,6 +150,15 @@ dvdnav_status_t dvdnav_current_title_info(dvdnav_t *this, int32_t *title, int32_
   int32_t retval;
 
   pthread_mutex_lock(&this->vm_lock);
+  if (this->audio) {
+    /* the album menu is title zero as a video manager menu is
+     * a track playing keeps its own title so this only reads zero while idle */
+    *title = 0;
+    *part = DVD_MENU_Title;
+    pthread_mutex_unlock(&this->vm_lock);
+    return DVDNAV_STATUS_OK;
+  }
+
   if (!this->vm->vtsi || !this->vm->vmgi) {
     printerr("Bad VM state.");
     pthread_mutex_unlock(&this->vm_lock);
@@ -193,6 +202,14 @@ dvdnav_status_t dvdnav_current_title_program(dvdnav_t *this, int32_t *title, int
   int32_t part;
 
   pthread_mutex_lock(&this->vm_lock);
+  if (this->audio) {
+    *title = 0;
+    *pgcn = this->audio->page;
+    *pgn = 1;
+    pthread_mutex_unlock(&this->vm_lock);
+    return DVDNAV_STATUS_OK;
+  }
+
   if (!this->vm->vtsi || !this->vm->vmgi) {
     printerr("Bad VM state.");
     pthread_mutex_unlock(&this->vm_lock);

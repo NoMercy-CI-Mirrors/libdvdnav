@@ -37,6 +37,7 @@
 #include "dvdnav_internal.h"
 #include "audio/audio_nav.h"
 #include "logger.h"
+#include "read_cache.h"
 #include <dvdread/ifo_read.h>
 
 /*
@@ -382,6 +383,18 @@ dvdnav_status_t dvdnav_part_search(dvdnav_t *this, int32_t part) {
 }
 
 dvdnav_status_t dvdnav_prev_pg_search(dvdnav_t *this) {
+  if (this->audio) {
+    dvdnav_status_t status;
+
+    pthread_mutex_lock(&this->vm_lock);
+    status = audio_menu_move_page(this->audio, -1) ? DVDNAV_STATUS_OK
+                                                   : DVDNAV_STATUS_ERR;
+    pthread_mutex_unlock(&this->vm_lock);
+    if (status == DVDNAV_STATUS_ERR)
+      printerr("There is no previous album menu page.");
+    return status;
+  }
+
   pthread_mutex_lock(&this->vm_lock);
   if(!this->vm->state.pgc) {
     printerr("No current PGC.");
@@ -410,6 +423,18 @@ dvdnav_status_t dvdnav_prev_pg_search(dvdnav_t *this) {
 }
 
 dvdnav_status_t dvdnav_top_pg_search(dvdnav_t *this) {
+  if (this->audio) {
+    dvdnav_status_t status;
+
+    pthread_mutex_lock(&this->vm_lock);
+    status = audio_menu_move_page(this->audio, 0) ? DVDNAV_STATUS_OK
+                                                   : DVDNAV_STATUS_ERR;
+    pthread_mutex_unlock(&this->vm_lock);
+    if (status == DVDNAV_STATUS_ERR)
+      printerr("There is no first album menu page.");
+    return status;
+  }
+
   pthread_mutex_lock(&this->vm_lock);
   if(!this->vm->state.pgc) {
     printerr("No current PGC.");
@@ -439,6 +464,18 @@ dvdnav_status_t dvdnav_top_pg_search(dvdnav_t *this) {
 
 dvdnav_status_t dvdnav_next_pg_search(dvdnav_t *this) {
   vm_t *try_vm;
+
+  if (this->audio) {
+    dvdnav_status_t status;
+
+    pthread_mutex_lock(&this->vm_lock);
+    status = audio_menu_move_page(this->audio, 1) ? DVDNAV_STATUS_OK
+                                                   : DVDNAV_STATUS_ERR;
+    pthread_mutex_unlock(&this->vm_lock);
+    if (status == DVDNAV_STATUS_ERR)
+      printerr("There is no next album menu page.");
+    return status;
+  }
 
   pthread_mutex_lock(&this->vm_lock);
   if(!this->vm->state.pgc) {
@@ -492,6 +529,24 @@ fail:
 
 dvdnav_status_t dvdnav_menu_call(dvdnav_t *this, DVDMenuID_t menu) {
   vm_t *try_vm;
+
+  if (this->audio) {
+    dvdnav_status_t status;
+
+    if (menu != DVD_MENU_Title && menu != DVD_MENU_Root
+        && menu != DVD_MENU_Escape) {
+      printerr("A DVD-Audio disc has only one menu.");
+      return DVDNAV_STATUS_ERR;
+    }
+
+    pthread_mutex_lock(&this->vm_lock);
+    status = audio_menu_move_page(this->audio, 0) ? DVDNAV_STATUS_OK
+                                                  : DVDNAV_STATUS_ERR;
+    pthread_mutex_unlock(&this->vm_lock);
+    if (status == DVDNAV_STATUS_ERR)
+      printerr("This disc has no album menu.");
+    return status;
+  }
 
   pthread_mutex_lock(&this->vm_lock);
   if(!this->vm->state.pgc) {

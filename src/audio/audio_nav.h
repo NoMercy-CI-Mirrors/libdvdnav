@@ -59,16 +59,18 @@ typedef struct audio_nav_s {
   int           still_seconds;  /* how long a still holds the page */
                                 /* 0xFF waits for the listener to press a button */
   int           still_offered;
-  int           button;         /* selected button of the page, 0 for none */
+  int           button;
+  int          *page_button;
   registers_t   registers;
   vm_t         *vm;
   int           taken;
-  link_t        link;           /* where the last command asked to go */
+  link_t        link;
   int           link_pending;
   int           spins;
   int           state_sent;
   int           hop_pending;
   int           palette_pending;
+  int           hl_pending;
 
   uint8_t      *text;           /* the audio text data manager read from AUDIO_TS.IFO */
                                 /* NULL when the disc has none or it was not read yet */
@@ -139,5 +141,18 @@ audio_step_t audio_menu_step(audio_nav_t *audio, uint32_t *sector);
 audio_step_t audio_menu_open_page(audio_nav_t *audio, int page);
 
 void audio_menu_start_button(audio_nav_t *audio, const pci_t *pci);
+
+int audio_menu_move_page(audio_nav_t *audio, int step);
+
+void audio_menu_select(audio_nav_t *audio, int button);
+
+int audio_menu_activate(audio_nav_t *audio, const pci_t *pci);
+
+/* audio only opcodes rewritten into ones the video machine knows */
+void audio_menu_translate(vm_cmd_t *dest, const vm_cmd_t *src, int nr);
+int audio_menu_eval(audio_nav_t *audio, const vm_cmd_t *cmds, int nr,
+                    link_t *link);
+
+int audio_menu_accepts_buttons(const audio_nav_t *audio);
 
 #endif /* LIBDVDNAV_AUDIO_NAV_H */
