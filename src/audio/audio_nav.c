@@ -94,8 +94,54 @@ static int audio_nav_load(audio_nav_t *audio) {
   return 1;
 }
 
+int audio_nav_start(audio_nav_t *audio) {
+  if(!audio)
+    return 0;
+
+  if(!audio->menu) {
+    audio->menu = DVDOpenFile(audio->dvd, 0, DVD_READ_MENU_VOBS);
+    if(!audio->menu)
+      return 0;
+  }
+
+  audio->source = DVDNAV_DVDA_SOURCE_MENU;
+  audio->interactive = 1;
+  audio->state_sent = 0;
+  audio->link_pending = 0;
+  audio->spins = 0;
+  memset(&audio->registers, 0, sizeof(audio->registers));
+
+  if(audio_menu_open_page(audio, audio_menu_entry_page(audio))
+     == AUDIO_STEP_ERROR)
+    return 0;
+  return 1;
+}
+
+dvd_file_t *audio_nav_source_file(const audio_nav_t *audio) {
+  return audio ? audio->menu : NULL;
+}
+
+void audio_nav_describe(const audio_nav_t *audio,
+                        dvdnav_dvda_source_event_t *state) {
+  memset(state, 0, sizeof(*state));
+  state->source = audio->source;
+  if(audio->interactive)
+    state->flags |= DVDNAV_DVDA_INTERACTIVE;
+  state->flags |= DVDNAV_DVDA_RESET_PTS;
+}
+
 static void audio_nav_unload(audio_nav_t *audio) {
+  if(audio->vm) {
+    audio->vm->vmgi = NULL;
+    vm_free_vm(audio->vm);
+    audio->vm = NULL;
+  }
   audio_text_free(audio);
+  if(audio->menu) {
+    DVDCloseFile(audio->menu);
+    audio->menu = NULL;
+  }
+
   if(audio->amgi) {
     ifoClose(audio->amgi);
     audio->amgi = NULL;

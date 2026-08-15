@@ -140,6 +140,10 @@ dvdnav_status_t dvdnav_free_dup(dvdnav_t *this) {
   Log3(this, "free_dup:called");
 #endif
 
+  /* on an audio disc the audio side owns every open file */
+  if (this->audio)
+    this->file = NULL;
+
   if (this->file) {
     pthread_mutex_lock(&this->vm_lock);
     DVDCloseFile(this->file);
@@ -359,11 +363,34 @@ fail:
   return DVDNAV_STATUS_ERR;
 }
 
+int dvdnav_is_audio_disc(const dvdnav_t *this) {
+  return this && this->audio != NULL;
+}
+
+dvdnav_status_t dvdnav_get_dvda_source(dvdnav_t *this,
+                                       dvdnav_dvda_source_event_t *source) {
+  if(!this || !this->audio || !source) {
+    if(this)
+      printerr("Not a DVD-Audio disc.");
+    return DVDNAV_STATUS_ERR;
+  }
+
+  pthread_mutex_lock(&this->vm_lock);
+  audio_nav_describe(this->audio, source);
+  pthread_mutex_unlock(&this->vm_lock);
+
+  return DVDNAV_STATUS_OK;
+}
+
 dvdnav_status_t dvdnav_close(dvdnav_t *this) {
 
 #ifdef LOG_DEBUG
   Log3(this, "close:called");
 #endif
+
+  /* on an audio disc the audio side owns every open file */
+  if (this->audio)
+    this->file = NULL;
 
   if (this->file) {
     pthread_mutex_lock(&this->vm_lock);
@@ -672,9 +699,9 @@ dvdnav_status_t dvdnav_get_next_cache_block(dvdnav_t *this, uint8_t **buf,
   pthread_mutex_lock(&this->vm_lock);
 
   if(this->audio) {
-    printerr("Playing a DVD-Audio disc is not available.");
+    dvdnav_status_t audio_result = dvdnav_audio_next_block(this, buf, event, len);
     pthread_mutex_unlock(&this->vm_lock);
-    return DVDNAV_STATUS_ERR;
+    return audio_result;
   }
 
   if(!this->started) {

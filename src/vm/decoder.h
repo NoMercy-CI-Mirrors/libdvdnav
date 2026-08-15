@@ -97,6 +97,11 @@ typedef struct {
 int32_t vmEval_CMD(const vm_cmd_t commands[], int32_t num_commands,
                registers_t *registers, link_t *return_values);
 
+/* the same as vmEval_CMD and fired gets the index of the command that gave the link */
+int32_t vmEval_CMD_fired(const vm_cmd_t commands[], int32_t num_commands,
+                         registers_t *registers, link_t *return_values,
+                         int32_t *fired);
+
 /* extracts some bits from the command */
 uint32_t vm_getbits(command_t* command, int32_t start, int32_t count);
 

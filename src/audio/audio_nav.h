@@ -25,8 +25,11 @@
 
 #include <dvdread/dvd_reader.h>
 #include <dvdread/ifo_types.h>
+#include <dvdread/nav_types.h>
 
 #include "dvdnav/dvdnav.h"
+#include "vm/decoder.h"
+#include "vm/vm.h"
 
 typedef struct dvdnav_s dvdnav_t;
 
@@ -47,6 +50,25 @@ typedef struct audio_nav_s {
 
   dvdnav_dvda_source_t source; /* what the next block comes from */
   int           interactive;
+
+  dvd_file_t   *menu;           /* AUDIO_TS.VOB while the album menu shows */
+  int           page;           /* 1-based album menu page being read */
+  int           cell;           /* 1-based cell of that page */
+  uint32_t      block;          /* next sector of the cell, absolute in the VOB */
+  uint32_t      cell_last;      /* last sector of the cell */
+  int           still_seconds;  /* how long a still holds the page */
+                                /* 0xFF waits for the listener to press a button */
+  int           still_offered;
+  int           button;         /* selected button of the page, 0 for none */
+  registers_t   registers;
+  vm_t         *vm;
+  int           taken;
+  link_t        link;           /* where the last command asked to go */
+  int           link_pending;
+  int           spins;
+  int           state_sent;
+  int           hop_pending;
+  int           palette_pending;
 
   uint8_t      *text;           /* the audio text data manager read from AUDIO_TS.IFO */
                                 /* NULL when the disc has none or it was not read yet */
@@ -85,11 +107,37 @@ void audio_nav_close(audio_nav_t *audio);
 
 /* one when the title list comes from the audio only table and not from the ATT table */
 int audio_nav_titles_are_aott(const audio_nav_t *audio);
+int audio_nav_start(audio_nav_t *audio);
+
+dvd_file_t *audio_nav_source_file(const audio_nav_t *audio);
+
 int audio_nav_title_count(const audio_nav_t *audio);
+
 const track_info_t *audio_nav_title(const audio_nav_t *audio, int title);
-int audio_nav_title_is_audio(const track_info_t *row);
 
 int audio_nav_part_count(const audio_nav_t *audio, int title);
 
+int audio_nav_title_is_audio(const track_info_t *row);
+
+void audio_nav_describe(const audio_nav_t *audio,
+                        dvdnav_dvda_source_event_t *state);
+
+int audio_menu_page_count(const audio_nav_t *audio);
+const pgc_t *audio_menu_page(const audio_nav_t *audio, int page);
+int audio_menu_entry_page(const audio_nav_t *audio);
+
+typedef enum {
+  AUDIO_STEP_BLOCK = 0,
+  AUDIO_STEP_AGAIN,     /* nothing yet ask again */
+  AUDIO_STEP_STILL,
+  AUDIO_STEP_STOP,
+  AUDIO_STEP_ERROR
+} audio_step_t;
+
+audio_step_t audio_menu_step(audio_nav_t *audio, uint32_t *sector);
+
+audio_step_t audio_menu_open_page(audio_nav_t *audio, int page);
+
+void audio_menu_start_button(audio_nav_t *audio, const pci_t *pci);
 
 #endif /* LIBDVDNAV_AUDIO_NAV_H */

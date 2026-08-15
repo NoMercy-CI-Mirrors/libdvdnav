@@ -5,6 +5,7 @@ libdvdnav (7.1.0)
  * add dvdnav_dvda_parse_realtime_text
  * add the DVDNAV_DVDA_SOURCE_CHANGE event and the DVDNAV_DVDA_KEEP_SPU flag
  * fail dvdnav_open on a disc whose manager is not DVD-Video instead of misreading it
+ * play the album menu, the tracks and the still pictures of a DVD-Audio disc
 
 libdvdnav (7.0.1)
  * add symbol visibility attributes on OS/2

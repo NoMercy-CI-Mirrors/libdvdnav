@@ -3,7 +3,9 @@
 
 # libdvdnav source files
 dvdnav_src = files(
+    'audio/audio_menu.c',
     'audio/audio_nav.c',
+    'audio/audio_play.c',
     'audio/audio_text.c',
     'dvdnav.c',
     'highlight.c',

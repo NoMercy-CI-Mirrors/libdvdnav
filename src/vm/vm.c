@@ -752,6 +752,10 @@ int vm_jump_resume(vm_t *vm) {
   return !!process_command(vm, link_values);
 }
 
+int vm_exec_link(vm_t *vm, link_t link_values) {
+  return process_command(vm, link_values);
+}
+
 int vm_exec_cmd(vm_t *vm, const vm_cmd_t *cmd) {
   link_t link_values;
 
@@ -766,6 +770,9 @@ int vm_exec_cmd(vm_t *vm, const vm_cmd_t *cmd) {
 static int process_command(vm_t *vm, link_t link_values) {
 
   while(link_values.command != PlayThis) {
+
+    if(vm->link_filter && vm->link_filter(vm->owner, &link_values))
+      return 0;
 
 #ifdef TRACE
     Log3(vm, "Before printout starts:");

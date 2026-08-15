@@ -116,7 +116,7 @@ typedef struct
  * or from the audio title table when the other one lists no audio
  * the path without the suffix stays DVD-Video
  * it opens the video zone of a hybrid disc and fails on an audio-only one
- * titles and parts then come from the audio zone
+ * titles parts menus and buttons then come from the audio zone
  * calls that need a video program return their empty or error value there
  * a stream open has no path and stays DVD-Video
  */
@@ -135,6 +135,15 @@ DVDNAV_API dvdnav_status_t dvdnav_open_stream2(dvdnav_t **dest,
  * the copy starts from the beginning and keeps nothing of the position */
 DVDNAV_API dvdnav_status_t dvdnav_dup(dvdnav_t **dest, dvdnav_t *src);
 DVDNAV_API dvdnav_status_t dvdnav_free_dup(dvdnav_t * _this);
+
+/* true when the handle reads a DVD-Audio zone */
+DVDNAV_API int dvdnav_is_audio_disc(const dvdnav_t *self);
+
+/* reports the source the next block comes from
+ * it gives what the DVDNAV_DVDA_SOURCE_CHANGE event would give
+ * it fails on a DVD-Video handle */
+DVDNAV_API dvdnav_status_t dvdnav_get_dvda_source(dvdnav_t *self,
+                                                  dvdnav_dvda_source_event_t *source);
 
 /*
  * Closes a dvdnav_t previously opened with dvdnav_open(), freeing any

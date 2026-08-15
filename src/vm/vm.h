@@ -79,6 +79,9 @@ typedef struct {
   char          dvd_name[50];
   char          dvd_serial[15];
   int           stopped;
+  /* lets the owner of the machine take a link it follows itself */
+  int         (*link_filter)(void *owner, link_t *link);
+  void         *owner;
 } vm_t;
 
 /* magic number for seeking hops */
@@ -144,6 +147,7 @@ int vm_jump_up(vm_t *vm);
 int vm_jump_menu(vm_t *vm, DVDMenuID_t menuid);
 int vm_jump_resume(vm_t *vm);
 int vm_exec_cmd(vm_t *vm, const vm_cmd_t *cmd);
+int vm_exec_link(vm_t *vm, link_t link);
 
 /* getting information */
 int vm_get_current_menu(vm_t *vm, int *menuid);

@@ -225,6 +225,9 @@ struct dvdnav_s {
 
 /** HELPER FUNCTIONS **/
 
+dvdnav_status_t dvdnav_audio_next_block(dvdnav_t *this, uint8_t **buf,
+                                        int32_t *event, int32_t *len);
+
 /* no virtual machine behind a DVD-Audio handle */
 /* the kinds of disc a call answers on */
 /* a video title started from the audio zone counts as DVD-Video */

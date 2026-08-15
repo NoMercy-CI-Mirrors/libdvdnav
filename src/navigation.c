@@ -37,6 +37,13 @@
 /* Navigation API calls */
 
 dvdnav_status_t dvdnav_still_skip(dvdnav_t *this) {
+  if (this->audio) {
+    pthread_mutex_lock(&this->vm_lock);
+    this->audio->still_seconds = 0;
+    pthread_mutex_unlock(&this->vm_lock);
+    return DVDNAV_STATUS_OK;
+  }
+
   pthread_mutex_lock(&this->vm_lock);
   this->position_current.still = 0;
   pthread_mutex_unlock(&this->vm_lock);

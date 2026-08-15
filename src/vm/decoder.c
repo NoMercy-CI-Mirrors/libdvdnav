@@ -730,8 +730,9 @@ static int32_t eval_command(const uint8_t *bytes, registers_t* registers, link_t
 }
 
 /* Evaluate a set of commands in the given register set (which is modified) */
-int32_t vmEval_CMD(const vm_cmd_t commands[], int32_t num_commands,
-               registers_t *registers, link_t *return_values) {
+int32_t vmEval_CMD_fired(const vm_cmd_t commands[], int32_t num_commands,
+                      registers_t *registers, link_t *return_values,
+                      int32_t *fired) {
   int32_t i = 0;
   int32_t total = 0;
 
@@ -762,6 +763,8 @@ int32_t vmEval_CMD(const vm_cmd_t commands[], int32_t num_commands,
       vm_print_registers( registers );
       fprintf(MSG_OUT, "libdvdnav: eval: Doing Link/Jump/Call\n");
 #endif
+      if(fired)
+        *fired = i;
       return 1;
     }
 
@@ -781,3 +784,7 @@ int32_t vmEval_CMD(const vm_cmd_t commands[], int32_t num_commands,
   return 0;
 }
 
+int32_t vmEval_CMD(const vm_cmd_t commands[], int32_t num_commands,
+               registers_t *registers, link_t *return_values) {
+  return vmEval_CMD_fired(commands, num_commands, registers, return_values, NULL);
+}
