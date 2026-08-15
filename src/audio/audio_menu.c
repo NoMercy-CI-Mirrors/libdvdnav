@@ -98,20 +98,77 @@ static int audio_menu_cell_range(const pgc_t *pgc, int cell,
 #define JUMP_SUB_MASK      0x0f
 #define JUMP_SUB_TITLE     0x09
 #define JUMP_SUB_PART      0x0a
+#define JUMP_SUB_RSM       0x0b
 #define JUMP_SUB_JUMPTT    0x02
 #define JUMP_SUB_JUMPPTT   0x05
+
+/* the video decoder drops link codes over 0x10 */
+/* so 0x12 and 0x13 arrive as NextC and PrevC */
+#define LINK_INSTRUCTION   0x20
+#define SET_LINK_MASK      0xe0
+#define SET_LINK_INSTRUCTION 0x60
+#define LINK_SUB_STILL_A   0x02
+#define LINK_SUB_STILL_B   0x03
+#define LINK_SUB_BUTTON    0x01
+#define LINK_SUB_PROGRAM   0x06
+#define LINK_SUB_PGCN      0x04
+
+#define LINK_OP_MASK       0x1f
+#define LINK_OP_TOP_PGC    0x09
+#define LINK_OP_ZONE       0x10
+#define LINK_OP_DLIST_TOP  0x11
+#define LINK_OP_DLIST_NEXT 0x12
+#define LINK_OP_DLIST_PREV 0x13
+#define LINK_OP_RSM        0x10
+
+#define JUMP_RSM_KEEP      0x70
+
+#define STILL_LINK_PREV    (-1)
+#define STILL_LINK_NEXT    1
+#define STILL_LINK_FIRST   2
 
 #define MENU_COMMANDS_MAX  128
 
 #define MENU_SPINS_MAX     256
 
+static void audio_menu_translate_link(vm_cmd_t *dest, const vm_cmd_t *src) {
+  uint8_t sub = src->bytes[1] & JUMP_SUB_MASK;
+  uint8_t op = src->bytes[7] & LINK_OP_MASK;
+
+  /* on a still overlay the link code 9 in set and link means TopPGC */
+  /* it does not mean program 9 */
+  if(sub == LINK_SUB_STILL_A
+     && (src->bytes[0] & SET_LINK_MASK) == SET_LINK_INSTRUCTION
+     && op == LINK_OP_TOP_PGC)
+    dest->bytes[1] = (uint8_t)((src->bytes[1] & ~JUMP_SUB_MASK)
+                               | LINK_SUB_BUTTON);
+  else if(sub == LINK_SUB_STILL_A || sub == LINK_SUB_STILL_B)
+    dest->bytes[1] = (uint8_t)((src->bytes[1] & ~JUMP_SUB_MASK)
+                               | LINK_SUB_PROGRAM);
+  else if(sub == LINK_SUB_BUTTON && op > LINK_OP_ZONE)
+    dest->bytes[7] = (uint8_t)(src->bytes[7] & ~LINK_OP_ZONE);
+}
+
 void audio_menu_translate(vm_cmd_t *dest, const vm_cmd_t *src, int nr) {
   for(int i = 0; i < nr; i++) {
     dest[i] = src[i];
+
+    if((src[i].bytes[0] & 0xf0) == LINK_INSTRUCTION
+       || (src[i].bytes[0] & SET_LINK_MASK) == SET_LINK_INSTRUCTION) {
+      audio_menu_translate_link(&dest[i], &src[i]);
+      continue;
+    }
+
     if((src[i].bytes[0] & 0xf0) != JUMP_INSTRUCTION)
       continue;
 
     switch(src[i].bytes[1] & JUMP_SUB_MASK) {
+    case JUMP_SUB_RSM:
+      /* a link compares other bytes than a jump so the two registers move */
+      dest[i] = (vm_cmd_t){{ LINK_INSTRUCTION,
+                             (uint8_t)((src[i].bytes[1] & JUMP_RSM_KEEP) | LINK_SUB_BUTTON),
+                             0, src[i].bytes[6], 0, src[i].bytes[7], 0, LINK_OP_RSM }};
+      break;
     case JUMP_SUB_TITLE:
       dest[i].bytes[1] = (uint8_t)((src[i].bytes[1] & ~JUMP_SUB_MASK)
                                    | JUMP_SUB_JUMPTT);
@@ -135,16 +192,47 @@ void audio_menu_translate(vm_cmd_t *dest, const vm_cmd_t *src, int nr) {
   }
 }
 
+static void audio_menu_note_link(audio_nav_t *audio, const vm_cmd_t *cmd) {
+  int is_link = (cmd->bytes[0] & 0xf0) == LINK_INSTRUCTION
+             || (cmd->bytes[0] & SET_LINK_MASK) == SET_LINK_INSTRUCTION;
+  uint8_t sub = cmd->bytes[1] & JUMP_SUB_MASK;
+  uint8_t op = cmd->bytes[7] & LINK_OP_MASK;
+
+  if(!is_link)
+    return;
+
+  if(sub == LINK_SUB_STILL_B)
+    audio->link_still = 1;
+
+  if(sub != LINK_SUB_BUTTON)
+    return;
+
+  if(op == LINK_OP_DLIST_NEXT)
+    audio->link_dlist = STILL_LINK_NEXT;
+  else if(op == LINK_OP_DLIST_PREV)
+    audio->link_dlist = STILL_LINK_PREV;
+  else if(op == LINK_OP_DLIST_TOP)
+    audio->link_dlist = STILL_LINK_FIRST;
+}
+
 int audio_menu_eval(audio_nav_t *audio, const vm_cmd_t *cmds, int nr,
                            link_t *link) {
   vm_cmd_t translated[MENU_COMMANDS_MAX];
+  int32_t fired = 0;
 
   memset(link, 0, sizeof(*link));
   if(!cmds || nr <= 0 || nr > MENU_COMMANDS_MAX)
     return 0;
 
+  audio->link_still = 0;
+  audio->link_dlist = 0;
+
   audio_menu_translate(translated, cmds, nr);
-  return vmEval_CMD(translated, nr, &audio->registers, link) != 0;
+  if(vmEval_CMD_fired(translated, nr, &audio->registers, link, &fired) == 0)
+    return 0;
+
+  audio_menu_note_link(audio, &cmds[fired]);
+  return 1;
 }
 
 static int audio_menu_enter_cell(audio_nav_t *audio, const pgc_t *pgc,
@@ -273,10 +361,14 @@ static vm_t *audio_menu_seat(audio_nav_t *audio) {
 
 static audio_step_t audio_menu_leave(audio_nav_t *audio, const link_t *link) {
   switch(link->command) {
+  case LinkRSM:
+  case LinkGoUpPGC:
+    return audio_nav_resume(audio) ? AUDIO_STEP_AGAIN : AUDIO_STEP_ERROR;
   case JumpTT:
-    return audio_title_play(audio, link->data1, 1);
+  case JumpVTS_TT:
+    return audio_title_call(audio, link->data1, 1);
   case JumpVTS_PTT:
-    return audio_title_play(audio, link->data1, link->data2);
+    return audio_title_call(audio, link->data1, link->data2);
   case JumpSS_VMGM_PGC:
   case CallSS_VMGM_PGC:
     return audio_menu_open_page(audio, link->data1);
@@ -358,6 +450,39 @@ audio_step_t audio_menu_open_page(audio_nav_t *audio, int page) {
   return audio_menu_settle(audio, audio_menu_run(audio, play_PGC(audio->vm)));
 }
 
+static int audio_menu_album_page(const audio_nav_t *audio) {
+  int entry = audio_menu_entry_page(audio);
+  int n = audio_menu_page_count(audio);
+
+  for(int page = 1; page <= n; page++) {
+    const pgc_t *pgc = audio_menu_page(audio, page);
+    const vm_cmd_t *post;
+    int dest;
+
+    if(page == entry || !pgc || !pgc->cell_playback || pgc->nr_of_cells < 1)
+      continue;
+    if(pgc->cell_playback[0].still_time < 1
+       || pgc->cell_playback[0].still_time > 5)
+      continue;
+    if(!pgc->command_tbl || pgc->command_tbl->nr_of_post < 1
+       || !pgc->command_tbl->post_cmds)
+      continue;
+
+    post = &pgc->command_tbl->post_cmds[pgc->command_tbl->nr_of_post - 1];
+    if((post->bytes[0] & 0xf0) != LINK_INSTRUCTION
+       || (post->bytes[1] & JUMP_SUB_MASK) != LINK_SUB_PGCN)
+      continue;
+
+    dest = ((post->bytes[6] & 0x7f) << 8) | post->bytes[7];
+    if(dest >= 1 && dest <= n)
+      return dest;
+  }
+
+  if(audio->page >= 1 && audio->page <= n)
+    return audio->page;
+  return entry;
+}
+
 static int audio_menu_link_button(const link_t *link) {
   switch(link->command) {
   case LinkPTTN:
@@ -383,11 +508,81 @@ static int audio_menu_link_button(const link_t *link) {
   }
 }
 
+static int audio_menu_follow_title(audio_nav_t *audio, const link_t *link,
+                                   audio_step_t *step) {
+  int parts = audio_nav_part_count(audio, audio->title);
+  int titles = audio_nav_title_count(audio);
+  int program = audio->program;
+  int title = audio->title;
+
+  *step = AUDIO_STEP_AGAIN;
+
+  switch((int)link->command) {
+  case LinkTopC:
+    *step = audio_title_move_cell(audio, 0) ? AUDIO_STEP_AGAIN : AUDIO_STEP_ERROR;
+    return 1;
+  case LinkNextC:
+    *step = audio_title_move_cell(audio, 1) ? AUDIO_STEP_AGAIN : AUDIO_STEP_ERROR;
+    return 1;
+  case LinkPrevC:
+    *step = audio_title_move_cell(audio, -1) ? AUDIO_STEP_AGAIN : AUDIO_STEP_ERROR;
+    return 1;
+
+  case LinkTopPG:
+    *step = audio_title_play(audio, title, program);
+    return 1;
+  case LinkNextPG:
+    *step = audio_title_play(audio, title, program < parts ? program + 1 : parts);
+    return 1;
+  case LinkPrevPG:
+    *step = audio_title_play(audio, title, program > 1 ? program - 1 : 1);
+    return 1;
+
+  case LinkPGN: {
+    int to_title, to_program;
+
+    if(audio->link_still && audio->still_count > 0)
+      *step = audio_still_show(audio, link->data1) ? AUDIO_STEP_AGAIN
+                                                   : AUDIO_STEP_ERROR;
+    else if(audio_nav_locate_track(audio, title, link->data1, &to_title, &to_program))
+      *step = audio_title_play(audio, to_title, to_program);
+    else
+      *step = audio_title_play(audio, title, link->data1);
+    return 1;
+  }
+  case LinkTopPGC:
+    *step = audio_menu_open_page(audio, audio_menu_album_page(audio));
+    return 1;
+  case LinkNextPGC:
+    *step = title < 1 ? AUDIO_STEP_ERROR
+          : audio_title_play(audio, title < titles ? title + 1 : titles, 1);
+    return 1;
+  case LinkPrevPGC:
+    *step = title < 1 ? AUDIO_STEP_ERROR
+          : audio_title_play(audio, title > 1 ? title - 1 : 1, 1);
+    return 1;
+  default:
+    return 0;
+  }
+}
+
 static audio_step_t audio_menu_follow(audio_nav_t *audio, const link_t *link) {
+  audio_step_t step;
   int button = audio_menu_link_button(link);
+  int still_link = audio->link_dlist;
+
+  audio->link_dlist = 0;
+  if(still_link && audio->source != DVDNAV_DVDA_SOURCE_MENU
+     && audio->still_count > 0 && audio->stills
+     && audio_still_link_move(audio, still_link == STILL_LINK_FIRST ? 0 : still_link))
+    return AUDIO_STEP_AGAIN;
 
   if(button > 0)
     audio_menu_select(audio, button);
+
+  if(audio->source != DVDNAV_DVDA_SOURCE_MENU
+     && audio_menu_follow_title(audio, link, &step))
+    return step;
 
   return audio_menu_go(audio, *link);
 }
@@ -465,6 +660,13 @@ void audio_menu_start_button(audio_nav_t *audio, const pci_t *pci) {
 /* PrevPG_Search and NextPG_Search step one program inside the menu PGC
    the first program goes to the previous PGC and the last to the next one
    the operation is ignored where that PGC does not exist */
+int audio_menu_go_up(audio_nav_t *audio) {
+  if(!audio || audio->source != DVDNAV_DVDA_SOURCE_MENU || !audio_menu_page(audio, audio->page))
+    return 0;
+
+  return audio_menu_go(audio, (link_t){ LinkGoUpPGC, 0, 0, 0 }) == AUDIO_STEP_AGAIN;
+}
+
 int audio_menu_move_page(audio_nav_t *audio, int step) {
   const pgc_t *pgc;
   int program;
@@ -512,7 +714,8 @@ int audio_menu_accepts_buttons(const audio_nav_t *audio) {
 int audio_menu_activate(audio_nav_t *audio, const pci_t *pci) {
   link_t link;
 
-  if(!audio || audio->button < 1 || audio->button > pci->hli.hl_gi.btn_ns)
+  if(!audio || audio->link_pending || audio->button < 1
+     || audio->button > pci->hli.hl_gi.btn_ns)
     return 0;
 
   if(audio_menu_eval(audio, &pci->hli.btnit[audio->button - 1].cmd, 1, &link))

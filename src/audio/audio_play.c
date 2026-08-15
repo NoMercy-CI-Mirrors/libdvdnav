@@ -41,6 +41,7 @@
 /* 0x00 is a menu and 0x02 is a still */
 #define AUDIO_NAV_SEARCH_END 0x40
 #define AUDIO_NAV_MENU       0x00
+#define AUDIO_NAV_DSI        0x01
 #define AUDIO_NAV_STILL      0x02
 
 static uint8_t *audio_block_nav_pci(uint8_t *block, uint8_t substream) {
@@ -51,6 +52,100 @@ static uint8_t *audio_block_nav_pci(uint8_t *block, uint8_t substream) {
       return block + i + 7;
 
   return NULL;
+}
+
+/* require PCI and DSI so a 00 00 01 bf in a video pack is not taken for a NAV */
+static uint8_t *audio_block_title_pci(uint8_t *block) {
+  static const uint8_t start[4] = { 0x00, 0x00, 0x01, 0xbf };
+  uint8_t *pci = audio_block_nav_pci(block, AUDIO_NAV_MENU);
+
+  if(!pci)
+    return NULL;
+
+  for(int i = 0x40; i < DVD_VIDEO_LB_LEN - 7; i++)
+    if(memcmp(block + i, start, sizeof(start)) == 0 && block[i + 6] == AUDIO_NAV_DSI)
+      return pci;
+
+  return NULL;
+}
+
+int dvdnav_audio_video_left_title(const dvdnav_t *this)
+{
+  return !this->vm || this->vm->stopped || !this->vm->state.pgc
+         || this->vm->state.domain != DVD_DOMAIN_VTSTitle
+         || this->vm->state.vtsN != this->audio->vts
+         || this->vm->state.TTN_REG != this->audio->video_ttn;
+}
+
+dvdnav_status_t dvdnav_audio_video_enter(dvdnav_t *this)
+{
+  audio_nav_t *audio = this->audio;
+  int title;
+
+  if(!audio->path) {
+    printerr("This DVD-Audio session has no video zone.");
+    return DVDNAV_STATUS_ERR;
+  }
+
+  if(!this->vm->dvd) {
+    if(!vm_reset(this->vm, audio->path, NULL, NULL)) {
+      printerr("Could not open the video zone.");
+      return DVDNAV_STATUS_ERR;
+    }
+  }
+  this->vm->stopped = 0;
+
+  title = audio->video_ttn;
+  if(!title && this->vm->vmgi)
+    title = get_TT(this->vm, audio->vts, audio->vts_ttn);
+  if(!title) {
+    printerr("That video title is not in the video manager.");
+    return DVDNAV_STATUS_ERR;
+  }
+  audio->video_ttn = title;
+
+  if(!vm_jump_title_part(this->vm, title,
+                         audio->video_part >= 1 ? audio->video_part : 1)) {
+    printerr("Could not start that video title.");
+    return DVDNAV_STATUS_ERR;
+  }
+
+  this->file = NULL;
+  dvdnav_reset_state(this);
+  this->position_current.button = -1;
+  this->started = 1;
+  audio->video_started = 1;
+  this->vm->hop_channel++;
+  return DVDNAV_STATUS_OK;
+}
+
+void dvdnav_audio_video_leave(dvdnav_t *this, int to_menu)
+{
+  audio_nav_t *audio;
+  int started;
+
+  if(!this || !this->audio)
+    return;
+
+  audio = this->audio;
+  if(audio->video_started && this->file)
+    DVDCloseFile(this->file);
+  this->file = NULL;
+  if(this->vm)
+    vm_stop(this->vm);
+
+  audio->video_vm = 0;
+  audio->video_started = 0;
+  audio->video_ttn = 0;
+  started = this->started;
+  dvdnav_reset_state(this);
+  this->started = started;
+  this->position_current.button = -1;
+
+  if(to_menu && audio_menu_page_count(audio) > 0)
+    audio_menu_open_page(audio, audio_menu_entry_page(audio));
+  else
+    audio_title_close(audio);
 }
 
 /* btnit holds 36 buttons and btn_ns comes straight off the disc */
@@ -90,6 +185,10 @@ dvdnav_status_t dvdnav_audio_next_block(dvdnav_t *this, uint8_t **buf,
 
       audio_nav_describe(audio, state);
       audio->state_sent = 1;
+      if(audio->source == DVDNAV_DVDA_SOURCE_STILL) {
+        memset(&this->pci, 0, sizeof(this->pci));
+        this->position_current.button = -1;
+      }
       if(audio->source == DVDNAV_DVDA_SOURCE_AUDIO)
         audio->restart_time = 0;
       (*event) = DVDNAV_DVDA_SOURCE_CHANGE;
@@ -97,13 +196,19 @@ dvdnav_status_t dvdnav_audio_next_block(dvdnav_t *this, uint8_t **buf,
       return DVDNAV_STATUS_OK;
     }
 
-    if(audio->source == DVDNAV_DVDA_SOURCE_AUDIO && !audio->cell_sent) {
+    /* the length has to go out before the still */
+    /* or a seek over the picture scales against the last program */
+    if(audio->source != DVDNAV_DVDA_SOURCE_MENU && !audio->cell_sent) {
       dvdnav_cell_change_event_t *cell = (dvdnav_cell_change_event_t *)*buf;
 
       memset(cell, 0, sizeof(*cell));
       audio->cell_sent = 1;
       cell->cellN = audio->cell;
       cell->pgN = audio->program;
+      cell->pg_length = audio_title_program_pts(audio);
+      cell->pgc_length = audio_title_length_pts(audio);
+      if(!cell->pgc_length)
+        cell->pgc_length = cell->pg_length;
       (*event) = DVDNAV_CELL_CHANGE;
       (*len) = sizeof(*cell);
       return DVDNAV_STATUS_OK;
@@ -124,7 +229,9 @@ dvdnav_status_t dvdnav_audio_next_block(dvdnav_t *this, uint8_t **buf,
       }
     }
 
-    if(audio->button > 0 && this->position_current.button != audio->button) {
+    if(audio->button > 0 && this->position_current.button != audio->button
+       && this->pci.hli.hl_gi.hli_ss
+       && audio->button <= this->pci.hli.hl_gi.btn_ns) {
       dvdnav_highlight_event_t *hevent = (dvdnav_highlight_event_t *)*buf;
 
       this->position_current.button = audio->button;
@@ -143,10 +250,13 @@ dvdnav_status_t dvdnav_audio_next_block(dvdnav_t *this, uint8_t **buf,
       }
       (*len) = DVD_VIDEO_LB_LEN;
       (*event) = DVDNAV_BLOCK_OK;
+      if(audio->source == DVDNAV_DVDA_SOURCE_AUDIO)
+        audio_title_note_block(audio, *buf);
       if(audio->source == DVDNAV_DVDA_SOURCE_MENU) {
-        uint8_t *pci = audio_block_nav_pci(*buf, AUDIO_NAV_MENU);
+        uint8_t *pci = audio_block_title_pci(*buf);
 
         if(pci) {
+          memset(&this->dsi, 0, sizeof(this->dsi));
           navRead_PCI(&this->pci, pci);
           audio_nav_clamp_buttons(&this->pci);
           audio_menu_start_button(audio, &this->pci);
@@ -160,9 +270,12 @@ dvdnav_status_t dvdnav_audio_next_block(dvdnav_t *this, uint8_t **buf,
         uint8_t *pci = audio_block_nav_pci(*buf, AUDIO_NAV_STILL);
 
         if(pci) {
+          memset(&this->dsi, 0, sizeof(this->dsi));
           navRead_ASV_PCI(&this->pci, pci);
           audio_nav_clamp_buttons(&this->pci);
           audio_still_start_button(audio, &this->pci);
+          /* 0 would read as no button and clear the overlay */
+          this->position_current.button = -1;
           (*event) = DVDNAV_NAV_PACKET;
         }
       }
@@ -191,4 +304,15 @@ dvdnav_status_t dvdnav_audio_next_block(dvdnav_t *this, uint8_t **buf,
       return DVDNAV_STATUS_ERR;
     }
   }
+}
+
+dvdnav_status_t dvdnav_audio_video_back_unlock(dvdnav_t *this, uint8_t **buf,
+                                               int32_t *event, int32_t *len)
+{
+  dvdnav_status_t status;
+
+  dvdnav_audio_video_leave(this, DVDNAV_VIDEO_TO_MENU);
+  status = dvdnav_audio_next_block(this, buf, event, len);
+  pthread_mutex_unlock(&this->vm_lock);
+  return status;
 }

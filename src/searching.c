@@ -131,6 +131,8 @@ dvdnav_status_t dvdnav_time_search(dvdnav_t *this,
                                    uint64_t time) {
   if (!DVDNAV_ANSWERS(this, TIME_SEARCH))
     return DVDNAV_STATUS_ERR;
+  if(dvdnav_audio_active(this))
+    return dvdnav_sector_search(this, (int64_t)time, SEEK_SET);
 
 
   uint64_t target = time;
@@ -217,6 +219,34 @@ dvdnav_status_t dvdnav_sector_search(dvdnav_t *this,
                                      int64_t offset, int32_t origin) {
   if (!DVDNAV_ANSWERS(this, SECTOR_SEARCH))
     return DVDNAV_STATUS_ERR;
+  if(dvdnav_audio_active(this)) {
+    uint32_t pos, len;
+    int ok;
+
+    pthread_mutex_lock(&this->vm_lock);
+    if(!audio_title_position(this->audio, &pos, &len) || !len) {
+      pthread_mutex_unlock(&this->vm_lock);
+      printerr("Nothing here can be seeked through.");
+      return DVDNAV_STATUS_ERR;
+    }
+    if(origin == SEEK_CUR)
+      offset += pos;
+    else if(origin == SEEK_END)
+      offset += len;
+    if(offset < 0)
+      offset = 0;
+    if(offset >= (int64_t)len)
+      offset = (int64_t)len - 1;
+    ok = audio_title_seek(this->audio, (uint32_t)offset);
+    if(ok) {
+      this->audio->hop_pending = 1;
+      this->audio->state_sent = 0;
+      this->audio->restart_time = 1;
+      dvdnav_read_cache_clear(this->cache);
+    }
+    pthread_mutex_unlock(&this->vm_lock);
+    return ok ? DVDNAV_STATUS_OK : DVDNAV_STATUS_ERR;
+  }
 
   uint32_t target = 0;
   uint32_t current_pos;
@@ -382,18 +412,21 @@ dvdnav_status_t dvdnav_part_search(dvdnav_t *this, int32_t part) {
   return DVDNAV_STATUS_ERR;
 }
 
-dvdnav_status_t dvdnav_prev_pg_search(dvdnav_t *this) {
-  if (this->audio) {
-    dvdnav_status_t status;
+static dvdnav_status_t dvdnav_audio_move(dvdnav_t *this, int step, const char *error) {
+  dvdnav_status_t status;
 
-    pthread_mutex_lock(&this->vm_lock);
-    status = audio_nav_move(this->audio, -1) ? DVDNAV_STATUS_OK
+  pthread_mutex_lock(&this->vm_lock);
+  status = audio_nav_move(this->audio, step) ? DVDNAV_STATUS_OK
                                              : DVDNAV_STATUS_ERR;
-    pthread_mutex_unlock(&this->vm_lock);
-    if (status == DVDNAV_STATUS_ERR)
-      printerr("There is nothing before this.");
-    return status;
-  }
+  pthread_mutex_unlock(&this->vm_lock);
+  if (status == DVDNAV_STATUS_ERR)
+    printerr(error);
+  return status;
+}
+
+dvdnav_status_t dvdnav_prev_pg_search(dvdnav_t *this) {
+  if (dvdnav_audio_active(this))
+    return dvdnav_audio_move(this, -1, "There is nothing before this.");
 
   pthread_mutex_lock(&this->vm_lock);
   if(!this->vm->state.pgc) {
@@ -423,17 +456,8 @@ dvdnav_status_t dvdnav_prev_pg_search(dvdnav_t *this) {
 }
 
 dvdnav_status_t dvdnav_top_pg_search(dvdnav_t *this) {
-  if (this->audio) {
-    dvdnav_status_t status;
-
-    pthread_mutex_lock(&this->vm_lock);
-    status = audio_nav_move(this->audio, 0) ? DVDNAV_STATUS_OK
-                                             : DVDNAV_STATUS_ERR;
-    pthread_mutex_unlock(&this->vm_lock);
-    if (status == DVDNAV_STATUS_ERR)
-      printerr("There is no first page to go back to.");
-    return status;
-  }
+  if (dvdnav_audio_active(this))
+    return dvdnav_audio_move(this, 0, "There is no first page to go back to.");
 
   pthread_mutex_lock(&this->vm_lock);
   if(!this->vm->state.pgc) {
@@ -465,17 +489,8 @@ dvdnav_status_t dvdnav_top_pg_search(dvdnav_t *this) {
 dvdnav_status_t dvdnav_next_pg_search(dvdnav_t *this) {
   vm_t *try_vm;
 
-  if (this->audio) {
-    dvdnav_status_t status;
-
-    pthread_mutex_lock(&this->vm_lock);
-    status = audio_nav_move(this->audio, 1) ? DVDNAV_STATUS_OK
-                                             : DVDNAV_STATUS_ERR;
-    pthread_mutex_unlock(&this->vm_lock);
-    if (status == DVDNAV_STATUS_ERR)
-      printerr("There is nothing after this.");
-    return status;
-  }
+  if (dvdnav_audio_active(this))
+    return dvdnav_audio_move(this, 1, "There is nothing after this.");
 
   pthread_mutex_lock(&this->vm_lock);
   if(!this->vm->state.pgc) {
@@ -540,8 +555,18 @@ dvdnav_status_t dvdnav_menu_call(dvdnav_t *this, DVDMenuID_t menu) {
     }
 
     pthread_mutex_lock(&this->vm_lock);
-    status = audio_menu_move_page(this->audio, 0) ? DVDNAV_STATUS_OK
-                                                  : DVDNAV_STATUS_ERR;
+    if (dvdnav_audio_uses_video_vm(this)) {
+      dvdnav_audio_video_leave(this, DVDNAV_VIDEO_TO_MENU);
+      status = DVDNAV_STATUS_OK;
+    } else if (menu == DVD_MENU_Escape
+               && this->audio->source == DVDNAV_DVDA_SOURCE_MENU
+               && audio_nav_resume(this->audio)) {
+      status = DVDNAV_STATUS_OK;
+    } else {
+      audio_nav_resume_store(this->audio);
+      status = audio_menu_move_page(this->audio, 0) ? DVDNAV_STATUS_OK
+                                                    : DVDNAV_STATUS_ERR;
+    }
     pthread_mutex_unlock(&this->vm_lock);
     if (status == DVDNAV_STATUS_ERR)
       printerr("This disc has no album menu.");
@@ -599,6 +624,15 @@ dvdnav_status_t dvdnav_get_position(dvdnav_t *this, uint32_t *pos,
                                     uint32_t *len) {
   if (!DVDNAV_ANSWERS(this, GET_POSITION))
     return DVDNAV_STATUS_ERR;
+  if(dvdnav_audio_active(this)) {
+    dvdnav_status_t status;
+
+    pthread_mutex_lock(&this->vm_lock);
+    status = audio_title_position(this->audio, pos, len) ? DVDNAV_STATUS_OK
+                                                         : DVDNAV_STATUS_ERR;
+    pthread_mutex_unlock(&this->vm_lock);
+    return status;
+  }
 
   uint32_t cur_sector;
   int32_t cell_nr, first_cell_nr, last_cell_nr;
@@ -705,18 +739,12 @@ dvdnav_status_t dvdnav_get_position_in_title(dvdnav_t *this,
 
 uint32_t dvdnav_describe_title_chapters(dvdnav_t *this, int32_t title, uint64_t **times, uint64_t *duration) {
   if(this->audio) {
-    const track_info_t *row;
+    uint32_t n;
 
-    /* the audio zone times the title but not its parts so no chapters are listed */
-    *times = NULL;
-    *duration = 0;
     pthread_mutex_lock(&this->vm_lock);
-    row = audio_nav_title(this->audio, title);
-    if(row)
-      *duration = row->len_audio_zone_pts;
+    n = audio_nav_describe_title(this->audio, title, times, duration);
     pthread_mutex_unlock(&this->vm_lock);
-
-    return 0;
+    return n;
   }
 
   int32_t retval=0;
@@ -1541,7 +1569,7 @@ dvdnav_status_t dvdnav_get_dvda_title_group(dvdnav_t *this, int32_t title, int *
   pthread_mutex_lock(&this->vm_lock);
   row = audio_nav_title(this->audio, title);
   if(row && audio_nav_title_is_audio(row)) {
-    *group = row->type_and_rank & 0x0f;
+    *group = audio_nav_title_group(row);
     status = DVDNAV_STATUS_OK;
   }
   pthread_mutex_unlock(&this->vm_lock);

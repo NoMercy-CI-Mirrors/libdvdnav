@@ -49,12 +49,10 @@
 #include "read_cache.h"
 #include <dvdread/nav_read.h>
 
-static dvdnav_status_t dvdnav_clear(dvdnav_t * this) {
-  /* clear everything except file, vm, mutex, readahead */
-
-  pthread_mutex_lock(&this->vm_lock);
-  /* on an audio disc the audio side owns every open file */
-  if (this->audio)
+/* the caller holds vm_lock */
+void dvdnav_reset_state(dvdnav_t *this) {
+  /* audio_nav owns this->file until an AVTT starts */
+  if (AUDIO_NAV_ACTIVE(this))
     this->file = NULL;
   if (this->file) DVDCloseFile(this->file);
   this->file = NULL;
@@ -73,6 +71,12 @@ static dvdnav_status_t dvdnav_clear(dvdnav_t * this) {
   this->cur_cell_time = 0;
 
   dvdnav_read_cache_clear(this->cache);
+}
+
+static dvdnav_status_t dvdnav_clear(dvdnav_t * this) {
+  /* clear everything except file, vm, mutex, readahead */
+  pthread_mutex_lock(&this->vm_lock);
+  dvdnav_reset_state(this);
   pthread_mutex_unlock(&this->vm_lock);
 
   return DVDNAV_STATUS_OK;
@@ -140,8 +144,7 @@ dvdnav_status_t dvdnav_free_dup(dvdnav_t *this) {
   Log3(this, "free_dup:called");
 #endif
 
-  /* on an audio disc the audio side owns every open file */
-  if (this->audio)
+  if (AUDIO_NAV_ACTIVE(this))
     this->file = NULL;
 
   if (this->file) {
@@ -154,12 +157,16 @@ dvdnav_status_t dvdnav_free_dup(dvdnav_t *this) {
     pthread_mutex_unlock(&this->vm_lock);
   }
 
+  /* Free the VM */
+  if(this->vm) {
+    if(this->audio)
+      vm_free_vm(this->vm);
+    else
+      vm_free_copy(this->vm);
+  }
+
   audio_nav_close(this->audio);
   this->audio = NULL;
-
-  /* Free the VM */
-  if(this->vm)
-    vm_free_copy(this->vm);
 
   pthread_mutex_destroy(&this->vm_lock);
 
@@ -388,8 +395,7 @@ dvdnav_status_t dvdnav_close(dvdnav_t *this) {
   Log3(this, "close:called");
 #endif
 
-  /* on an audio disc the audio side owns every open file */
-  if (this->audio)
+  if (AUDIO_NAV_ACTIVE(this))
     this->file = NULL;
 
   if (this->file) {
@@ -434,7 +440,13 @@ dvdnav_status_t dvdnav_reset(dvdnav_t *this) {
   pthread_mutex_lock(&this->vm_lock);
 
   if(this->audio) {
+    if(this->audio->video_started && this->file)
+      DVDCloseFile(this->file);
     this->file = NULL;
+    if(this->vm)
+      vm_stop(this->vm);
+    this->audio->video_vm = 0;
+    this->audio->video_started = 0;
     if(!audio_nav_reset(this->audio)) {
       printerr("Error restarting the DVD-Audio session.");
       pthread_mutex_unlock(&this->vm_lock);
@@ -668,6 +680,14 @@ dvdnav_status_t dvdnav_get_next_block(dvdnav_t *this, uint8_t *buf,
 int64_t dvdnav_get_current_time(dvdnav_t *this) {
   if (!DVDNAV_ANSWERS(this, GET_CURRENT_TIME))
     return 0;
+  if(dvdnav_audio_active(this)) {
+    int64_t elapsed;
+
+    pthread_mutex_lock(&this->vm_lock);
+    elapsed = audio_title_elapsed_pts(this->audio);
+    pthread_mutex_unlock(&this->vm_lock);
+    return elapsed;
+  }
 
   int i;
   int64_t tm=0;
@@ -688,6 +708,32 @@ int64_t dvdnav_get_current_time(dvdnav_t *this) {
   return tm;
 }
 
+int dvdnav_audio_uses_video_vm(const dvdnav_t *this)
+{
+  return this && this->audio && this->audio->video_vm;
+}
+
+#define DVDNAV_CALL_DISCS(call, discs) discs,
+static const uint8_t dvdnav_call_discs[] = { DVDNAV_DISC_CALLS(DVDNAV_CALL_DISCS) };
+
+int dvdnav_audio_active(dvdnav_t *this)
+{
+  int active;
+
+  if(!this->audio)
+    return 0;
+  pthread_mutex_lock(&this->vm_lock);
+  active = AUDIO_NAV_ACTIVE(this);
+  pthread_mutex_unlock(&this->vm_lock);
+  return active;
+}
+
+int dvdnav_answers(dvdnav_t *this, int call)
+{
+  return dvdnav_call_discs[call]
+         & (dvdnav_audio_active(this) ? DVDNAV_ON_AUDIO : DVDNAV_ON_VIDEO);
+}
+
 dvdnav_status_t dvdnav_get_next_cache_block(dvdnav_t *this, uint8_t **buf,
                                             int32_t *event, int32_t *len) {
   dvd_state_t *state;
@@ -698,10 +744,18 @@ dvdnav_status_t dvdnav_get_next_cache_block(dvdnav_t *this, uint8_t **buf,
 
   pthread_mutex_lock(&this->vm_lock);
 
-  if(this->audio) {
+  if(this->audio && !(this->audio->video_vm && this->audio->state_sent)) {
     dvdnav_status_t audio_result = dvdnav_audio_next_block(this, buf, event, len);
     pthread_mutex_unlock(&this->vm_lock);
     return audio_result;
+  }
+
+  if(this->audio && this->audio->video_vm) {
+    if(!this->audio->video_started
+       && dvdnav_audio_video_enter(this) != DVDNAV_STATUS_OK)
+      return dvdnav_audio_video_back_unlock(this, buf, event, len);
+    if(dvdnav_audio_video_left_title(this))
+      return dvdnav_audio_video_back_unlock(this, buf, event, len);
   }
 
   if(!this->started) {
@@ -856,6 +910,10 @@ dvdnav_status_t dvdnav_get_next_cache_block(dvdnav_t *this, uint8_t **buf,
       pthread_mutex_unlock(&this->vm_lock);
       return DVDNAV_STATUS_ERR;
     }
+
+    if(this->audio && this->audio->video_started
+       && this->position_next.vts != this->audio->vts)
+      return dvdnav_audio_video_back_unlock(this, buf, event, len);
 
     this->position_current.vts = this->position_next.vts;
     this->position_current.domain = this->position_next.domain;
@@ -1142,7 +1200,7 @@ char * dvdnav_get_volid_string(dvdnav_t *this) {
   dvd_reader_t *dvd = NULL;
 
   if (this && this->vm)
-    dvd = this->audio ? this->audio->dvd : this->vm->dvd;
+    dvd = dvdnav_audio_active(this) ? this->audio->dvd : this->vm->dvd;
   if (!dvd) {
     printerr("Invalid state, vm or reader not available.");
     return NULL;
@@ -1496,7 +1554,7 @@ int8_t dvdnav_get_active_spu_stream(dvdnav_t *this) {
     return -1;
   int8_t        retval;
 
-  if(this->audio) {
+  if(dvdnav_audio_active(this)) {
     pthread_mutex_lock(&this->vm_lock);
     retval = (int8_t)audio_nav_spu_stream(this->audio);
     pthread_mutex_unlock(&this->vm_lock);
@@ -1600,7 +1658,7 @@ dvdnav_status_t dvdnav_toggle_spu_stream(dvdnav_t *this, uint8_t visibility) {
 static int8_t dvdnav_is_domain(dvdnav_t *this, DVDDomain_t domain) {
   int8_t        retval;
 
-  if(this->audio)
+  if(dvdnav_audio_active(this))
     return 0;
 
   if(!this->started) {
@@ -1658,7 +1716,7 @@ dvdnav_status_t dvdnav_get_angle_info(dvdnav_t *this, int32_t *current_angle,
                                       int32_t *number_of_angles) {
   if (!DVDNAV_ANSWERS(this, GET_ANGLE_INFO))
     return DVDNAV_STATUS_ERR;
-  if (this->audio) {
+  if (dvdnav_audio_active(this)) {
     /* the audio zone has no angles */
     *current_angle = 1;
     *number_of_angles = 1;

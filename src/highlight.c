@@ -214,22 +214,39 @@ void nav_print_PCI(pci_t *pci) {
 
 /* Highlighting API calls */
 
+/* a DVD-Video handle keeps these calls lock free, only the audio state needs the lock */
+static void audio_lock(dvdnav_t *this) {
+  if(this->audio)
+    pthread_mutex_lock(&this->vm_lock);
+}
+
+static void audio_unlock(dvdnav_t *this) {
+  if(this->audio)
+    pthread_mutex_unlock(&this->vm_lock);
+}
+
 static int32_t selected_button(const dvdnav_t *this) {
-  return this->audio ? this->audio->button
+  return AUDIO_NAV_ACTIVE(this) ? this->audio->button
                      : this->vm->state.HL_BTNN_REG >> 10;
 }
 
 static int page_accepts_buttons(const dvdnav_t *this, const pci_t *pci) {
-  return this->audio ? audio_menu_accepts_buttons(this->audio)
+  return AUDIO_NAV_ACTIVE(this) ? audio_menu_accepts_buttons(this->audio)
                      : this->last_cmd_nav_lbn != pci->pci_gi.nv_pck_lbn;
 }
 
+static int page_accepts_selection(const dvdnav_t *this, const pci_t *pci) {
+  return AUDIO_NAV_ACTIVE(this) ? 1 : page_accepts_buttons(this, pci);
+}
+
+
 dvdnav_status_t dvdnav_get_current_highlight(dvdnav_t *this, int32_t *button) {
-  pthread_mutex_lock(&this->vm_lock);
-  /* Simply return the appropriate value based on the SPRM */
-  if(((*button) = this->position_current.button) == -1)
+  audio_lock(this);
+  if(AUDIO_NAV_ACTIVE(this))
     (*button) = selected_button(this);
-  pthread_mutex_unlock(&this->vm_lock);
+  else if(((*button) = this->position_current.button) == -1)
+    (*button) = selected_button(this);
+  audio_unlock(this);
 
   return DVDNAV_STATUS_OK;
 }
@@ -241,7 +258,7 @@ static const btni_t *get_current_button(dvdnav_t *this, pci_t *pci) {
     printerr("Not in a menu.");
     return NULL;
   }
-  if(!page_accepts_buttons(this, pci)) {
+  if(!page_accepts_selection(this, pci)) {
     printerr("This NAV has already been left.");
     return NULL;
   }
@@ -356,13 +373,14 @@ dvdnav_status_t dvdnav_button_activate(dvdnav_t *this, pci_t *pci) {
     printerr("Not in a menu.");
     return DVDNAV_STATUS_ERR;
   }
+  pthread_mutex_lock(&this->vm_lock);
   if(!page_accepts_buttons(this, pci)) {
+    pthread_mutex_unlock(&this->vm_lock);
     printerr("This NAV has already been left.");
     return DVDNAV_STATUS_ERR;
   }
-  pthread_mutex_lock(&this->vm_lock);
 
-  if(this->audio) {
+  if(AUDIO_NAV_ACTIVE(this)) {
     dvdnav_status_t status = audio_menu_activate(this->audio, pci)
                              ? DVDNAV_STATUS_OK : DVDNAV_STATUS_ERR;
 
@@ -428,7 +446,7 @@ dvdnav_status_t dvdnav_button_activate(dvdnav_t *this, pci_t *pci) {
 
 dvdnav_status_t dvdnav_button_activate_cmd(dvdnav_t *this, int32_t button, vm_cmd_t *cmd)
 {
-  if(this->audio) {
+  if(dvdnav_audio_active(this)) {
     printerr("A DVD-Audio disc runs only the commands its own buttons carry.");
     return DVDNAV_STATUS_ERR;
   }
@@ -465,7 +483,7 @@ static dvdnav_status_t button_select(dvdnav_t *this, pci_t *pci, int32_t button)
     printerr("Not in a menu.");
     return DVDNAV_STATUS_ERR;
   }
-  if(!page_accepts_buttons(this, pci)) {
+  if(!page_accepts_selection(this, pci)) {
     printerr("This NAV has already been left.");
     return DVDNAV_STATUS_ERR;
   }
@@ -479,7 +497,7 @@ static dvdnav_status_t button_select(dvdnav_t *this, pci_t *pci, int32_t button)
     return DVDNAV_STATUS_ERR;
   }
 
-  if(this->audio)
+  if(AUDIO_NAV_ACTIVE(this))
     audio_menu_select(this->audio, button);
   else
     this->vm->state.HL_BTNN_REG = (button << 10);
@@ -492,9 +510,9 @@ static dvdnav_status_t button_select(dvdnav_t *this, pci_t *pci, int32_t button)
 dvdnav_status_t dvdnav_button_select(dvdnav_t *this, pci_t *pci, int32_t button) {
   dvdnav_status_t status;
 
-  pthread_mutex_lock(&this->vm_lock);
+  audio_lock(this);
   status = button_select(this, pci, button);
-  pthread_mutex_unlock(&this->vm_lock);
+  audio_unlock(this);
 
   return status;
 }
@@ -517,9 +535,9 @@ dvdnav_status_t dvdnav_mouse_select(dvdnav_t *this, pci_t *pci, int32_t x, int32
     return DVDNAV_STATUS_ERR;
   }
 
-  pthread_mutex_lock(&this->vm_lock);
-  if(!page_accepts_buttons(this, pci)) {
-    pthread_mutex_unlock(&this->vm_lock);
+  audio_lock(this);
+  if(!page_accepts_selection(this, pci)) {
+    audio_unlock(this);
     printerr("This NAV has already been left.");
     return DVDNAV_STATUS_ERR;
   }
@@ -552,7 +570,7 @@ dvdnav_status_t dvdnav_mouse_select(dvdnav_t *this, pci_t *pci, int32_t x, int32
    * if it is different to the previously selected one. */
   if (best != 0 && best != cur_button)
     button_select(this, pci, best);
-  pthread_mutex_unlock(&this->vm_lock);
+  audio_unlock(this);
 
   /* return DVDNAV_STATUS_OK only if we actually found a matching button */
   return best ? DVDNAV_STATUS_OK : DVDNAV_STATUS_ERR;

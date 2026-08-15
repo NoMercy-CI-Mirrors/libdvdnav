@@ -175,5 +175,17 @@ int main(void) {
   check(audio.button == 2 && audio.registers.SPRM[8] == (2 << 10),
         "the button of the link is selected");
 
+  memset(&audio, 0, sizeof(audio));
+  audio.amgi = &amgi;
+  audio.source = DVDNAV_DVDA_SOURCE_MENU;
+  pgcs[1].goup_pgc_nr = 1;
+  audio_menu_open_page(&audio, 2);
+  check(audio_menu_go_up(&audio) && audio.page == 1, "go up opens its page");
+  pgcs[1].goup_pgc_nr = 0;
+  audio_menu_open_page(&audio, 2);
+  check(!audio_menu_go_up(&audio) && audio.page == 2, "a missing go up page stays put");
+  pgcs[1].goup_pgc_nr = 9;
+  check(!audio_menu_go_up(&audio) && audio.page == 2, "a go up page past the last is refused");
+
   return fails != 0;
 }

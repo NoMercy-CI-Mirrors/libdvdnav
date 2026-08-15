@@ -34,6 +34,8 @@
 
 #include "audio_nav.h"
 
+#define TRACK_NUMBER_MASK 0x0f
+
 static void audio_nav_log(void *priv, dvd_logger_level_t level,
                           const char *fmt, va_list list) {
   audio_nav_t *audio = priv;
@@ -76,18 +78,12 @@ static int audio_nav_load(audio_nav_t *audio) {
     return 0;
 
   audio->video = DVDOpen2(audio, logcb, audio->path);
-  if(audio_nav_probe_hybrid(audio->video)) {
-    audio->zone = AUDIO_ZONE_HYBRID;
-    audio->title_table = 1;
-  } else {
+  if(!audio_nav_probe_hybrid(audio->video)) {
     DVDClose(audio->video);
     audio->video = NULL;
   }
 
-  if(audio->zone != AUDIO_ZONE_HYBRID) {
-    audio->zone = AUDIO_ZONE_AUDIO_ONLY;
-    audio->title_table = 2;
-  }
+  audio->title_table = 2;
 
   if(audio_menu_page_count(audio) > 0) {
     audio->page_button = calloc((size_t)audio_menu_page_count(audio),
@@ -96,6 +92,7 @@ static int audio_nav_load(audio_nav_t *audio) {
       return 0;
   }
 
+  audio->menu = DVDOpenFile(audio->dvd, 0, DVD_READ_MENU_VOBS);
   audio->source = DVDNAV_DVDA_SOURCE_MENU;
   audio->interactive = 1;
   return 1;
@@ -114,11 +111,8 @@ int audio_nav_start(audio_nav_t *audio) {
   if(!audio_nav_starts_on_menu(audio))
     return audio_title_play(audio, 1, 1) != AUDIO_STEP_ERROR;
 
-  if(!audio->menu) {
-    audio->menu = DVDOpenFile(audio->dvd, 0, DVD_READ_MENU_VOBS);
-    if(!audio->menu)
-      return 0;
-  }
+  if(!audio->menu)
+    return 0;
 
   audio->source = DVDNAV_DVDA_SOURCE_MENU;
   if(audio_menu_open_page(audio, audio_menu_entry_page(audio))
@@ -134,22 +128,33 @@ dvd_file_t *audio_nav_source_file(const audio_nav_t *audio) {
   switch(audio->source) {
   case DVDNAV_DVDA_SOURCE_AUDIO:  return audio->aob;
   case DVDNAV_DVDA_SOURCE_STILL: return audio->stills;
+  case DVDNAV_DVDA_SOURCE_VIDEO:  return audio->aob;
   default:                       return audio->menu;
   }
 }
 
 audio_step_t audio_nav_step(audio_nav_t *audio, uint32_t *sector) {
+  audio_step_t step;
+
   if(!audio)
     return AUDIO_STEP_ERROR;
 
-  if(audio->link_pending)
-    return audio_menu_step(audio, sector);
+  if(audio->video_vm)
+    return AUDIO_STEP_AGAIN;
 
-  switch(audio->source) {
-  case DVDNAV_DVDA_SOURCE_AUDIO:  return audio_title_step(audio, sector);
-  case DVDNAV_DVDA_SOURCE_STILL: return audio_still_step(audio, sector);
-  default:                       return audio_menu_step(audio, sector);
+  if(audio->link_pending)
+    step = audio_menu_step(audio, sector);
+  else switch(audio->source) {
+  case DVDNAV_DVDA_SOURCE_AUDIO:  step = audio_title_step(audio, sector); break;
+  case DVDNAV_DVDA_SOURCE_STILL: step = audio_still_step(audio, sector); break;
+  case DVDNAV_DVDA_SOURCE_VIDEO:  step = audio_title_step(audio, sector); break;
+  default:                       step = audio_menu_step(audio, sector); break;
   }
+
+  if(step == AUDIO_STEP_BLOCK)
+    audio->spins = 0;
+
+  return step;
 }
 
 int audio_nav_move(audio_nav_t *audio, int step) {
@@ -159,8 +164,20 @@ int audio_nav_move(audio_nav_t *audio, int step) {
   if(audio->source == DVDNAV_DVDA_SOURCE_MENU)
     return audio_menu_move_page(audio, step);
 
-  if(audio->still_browsed && audio->still_count > 1)
+  if(audio->still_browsed && (audio->still_count > 1 || audio->still_order))
     return audio_still_move(audio, step);
+
+  if(audio->title < 1)
+    return 0;
+
+  if(step) {
+    int track = audio_nav_group_track(audio, audio->title, audio->program) + step;
+    int title, program;
+
+    if(!audio_nav_locate_track(audio, audio->title, track, &title, &program))
+      return 0;
+    return audio_title_play(audio, title, program) == AUDIO_STEP_AGAIN;
+  }
 
   return audio_title_play(audio, audio->title,
                           audio->program >= 1 ? audio->program : 1) == AUDIO_STEP_AGAIN;
@@ -172,7 +189,13 @@ int audio_nav_move(audio_nav_t *audio, int step) {
 int audio_nav_spu_stream(const audio_nav_t *audio) {
   int stream;
 
-  if(!audio || audio->source != DVDNAV_DVDA_SOURCE_STILL
+  if(!audio)
+    return -1;
+
+  if(audio->source == DVDNAV_DVDA_SOURCE_VIDEO)
+    return -1;
+
+  if(audio->source != DVDNAV_DVDA_SOURCE_STILL
      || audio->still_spu_count < 1)
     return -1;
 
@@ -233,6 +256,7 @@ static void audio_nav_unload(audio_nav_t *audio) {
   }
   audio_text_free(audio);
   audio_title_close(audio);
+  audio_title_chapters_free(audio);
 
   free(audio->page_button);
   audio->page_button = NULL;
@@ -287,7 +311,6 @@ int audio_nav_reset(audio_nav_t *audio) {
     return 0;
 
   audio_nav_unload(audio);
-  audio->zone = AUDIO_ZONE_AUDIO_ONLY;
   return audio_nav_load(audio);
 }
 
@@ -308,12 +331,31 @@ void audio_nav_close(audio_nav_t *audio) {
   free(audio);
 }
 
+static int audio_nav_table_has_audio(const tracks_info_table_t *table) {
+  if(!table || !table->tracks_info)
+    return 0;
+
+  for(int i = 0; i < table->nr_of_titles; i++)
+    if(audio_nav_title_is_audio(&table->tracks_info[i]))
+      return 1;
+
+  return 0;
+}
+
 static const tracks_info_table_t *audio_nav_public_title_table(const audio_nav_t *audio) {
+  const tracks_info_table_t *aott;
+
   if(!audio || !audio->amgi)
     return NULL;
 
-  return audio->title_table == 1 ? audio->amgi->info_table_first_sector
-                                 : audio->amgi->info_table_second_sector;
+  if(audio->title_table == 1)
+    return audio->amgi->info_table_first_sector;
+
+  aott = audio->amgi->info_table_second_sector;
+  if(audio_nav_table_has_audio(aott))
+    return aott;
+
+  return audio->amgi->info_table_first_sector;
 }
 
 int audio_nav_titles_are_aott(const audio_nav_t *audio) {
@@ -333,7 +375,7 @@ int audio_nav_title_count(const audio_nav_t *audio) {
     return 0;
 
   for(int i = 0; i < table->nr_of_titles; i++)
-    if(table->tracks_info[i].type_and_rank != 0)
+    if(audio_nav_title_is_audio(&table->tracks_info[i]))
       count++;
 
   return count;
@@ -347,13 +389,159 @@ const track_info_t *audio_nav_title(const audio_nav_t *audio, int title) {
     return NULL;
 
   for(int i = 0; i < table->nr_of_titles; i++) {
-    if(table->tracks_info[i].type_and_rank == 0)
+    if(!audio_nav_title_is_audio(&table->tracks_info[i]))
       continue;
     if(++seen == title)
       return &table->tracks_info[i];
   }
 
   return NULL;
+}
+
+int audio_nav_disc_title(const audio_nav_t *audio, int number, int part) {
+  const tracks_info_table_t *table = audio_nav_public_title_table(audio);
+  int seen = 0, first = 0;
+
+  if(!table || !table->tracks_info || number < 1)
+    return number;
+
+  for(int i = 0; i < table->nr_of_titles; i++) {
+    const track_info_t *row = &table->tracks_info[i];
+
+    if(!audio_nav_title_is_audio(row))
+      continue;
+    seen++;
+    if((row->type_and_rank & TRACK_NUMBER_MASK) != number)
+      continue;
+    if(!first)
+      first = seen;
+    if(part < 1 || row->nr_chapters_in_title >= part)
+      return seen;
+  }
+
+  return first ? first : number;
+}
+
+const track_info_t *audio_nav_call_title(const audio_nav_t *audio,
+                                         int number, int part, int *program) {
+  const tracks_info_table_t *table;
+  const track_info_t *first = NULL;
+
+  *program = part >= 1 ? part : 1;
+  if(!audio || !audio->amgi || number < 1)
+    return NULL;
+
+  table = audio->amgi->info_table_first_sector;
+  if(!table || !table->tracks_info)
+    table = audio_nav_public_title_table(audio);
+  if(!table || !table->tracks_info)
+    return NULL;
+
+  for(int i = 0; i < table->nr_of_titles; i++) {
+    const track_info_t *row = &table->tracks_info[i];
+
+    if(row->type_and_rank == 0)
+      continue;
+    if(audio_nav_title_group(row) != number)
+      continue;
+    if(!first)
+      first = row;
+    if(part < 1 || row->nr_chapters_in_title >= part) {
+      *program = part >= 1 ? part : 1;
+      return row;
+    }
+    part -= row->nr_chapters_in_title;
+  }
+
+  *program = 1;
+  return first;
+}
+
+int audio_nav_title_group(const track_info_t *row) {
+  return row ? row->type_and_rank & TRACK_NUMBER_MASK : 0;
+}
+
+int audio_nav_title_returns_to_menu(const track_info_t *row) {
+  return row && (row->type_and_rank & 0x40) != 0;
+}
+
+static int audio_nav_group_span(const audio_nav_t *audio, int title,
+                                int *first, int *last) {
+  const track_info_t *row = audio_nav_title(audio, title);
+  int count = audio_nav_title_count(audio);
+  int group;
+
+  if(!row)
+    return 0;
+
+  group = audio_nav_title_group(row);
+  *first = *last = title;
+  while(*first > 1 && audio_nav_title_group(audio_nav_title(audio, *first - 1)) == group)
+    (*first)--;
+  while(*last < count && audio_nav_title_group(audio_nav_title(audio, *last + 1)) == group)
+    (*last)++;
+  return 1;
+}
+
+int audio_nav_group_track(const audio_nav_t *audio, int title, int program) {
+  int first, last, track = program;
+
+  if(!audio_nav_group_span(audio, title, &first, &last))
+    return 0;
+
+  for(int before = first; before < title; before++)
+    track += audio_nav_part_count(audio, before);
+  return track;
+}
+
+int audio_nav_locate_track(const audio_nav_t *audio, int title, int track,
+                           int *to_title, int *to_program) {
+  int first, last;
+
+  if(track < 1 || !audio_nav_group_span(audio, title, &first, &last))
+    return 0;
+
+  for(int t = first; t <= last; t++) {
+    int parts = audio_nav_part_count(audio, t);
+
+    if(track <= parts) {
+      *to_title = t;
+      *to_program = track;
+      return 1;
+    }
+    track -= parts;
+  }
+  return 0;
+}
+
+int audio_nav_next_in_group(const audio_nav_t *audio, int title) {
+  int first, last;
+
+  if(!audio_nav_group_span(audio, title, &first, &last) || title >= last)
+    return 0;
+  return title + 1;
+}
+
+void audio_nav_resume_store(audio_nav_t *audio) {
+  if(!audio || audio->source == DVDNAV_DVDA_SOURCE_MENU || audio->title < 1)
+    return;
+
+  audio->resume_valid = 1;
+  audio->resume_title = audio->title;
+  audio->resume_program = audio->program;
+  audio->resume_button = audio->button;
+}
+
+int audio_nav_resume(audio_nav_t *audio) {
+  int title, program;
+
+  if(!audio || !audio->resume_valid)
+    return 0;
+
+  title = audio->resume_title;
+  program = audio->resume_program;
+  audio->resume_valid = 0;
+  return audio_title_play(audio, title, program) == AUDIO_STEP_AGAIN;
 }
 
 int audio_nav_part_count(const audio_nav_t *audio, int title) {

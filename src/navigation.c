@@ -37,7 +37,7 @@
 /* Navigation API calls */
 
 dvdnav_status_t dvdnav_still_skip(dvdnav_t *this) {
-  if (this->audio) {
+  if (dvdnav_audio_active(this)) {
     pthread_mutex_lock(&this->vm_lock);
     this->audio->still_seconds = 0;
     pthread_mutex_unlock(&this->vm_lock);
@@ -127,7 +127,7 @@ dvdnav_status_t dvdnav_get_number_of_parts(dvdnav_t *this, int32_t title, int32_
 dvdnav_status_t dvdnav_get_number_of_angles(dvdnav_t *this, int32_t title, int32_t *angles) {
   if (!DVDNAV_ANSWERS(this, GET_NUMBER_OF_ANGLES))
     return DVDNAV_STATUS_ERR;
-  if (this->audio) {
+  if (dvdnav_audio_active(this)) {
     int found;
 
     pthread_mutex_lock(&this->vm_lock);
@@ -151,9 +151,13 @@ dvdnav_status_t dvdnav_current_title_info(dvdnav_t *this, int32_t *title, int32_
 
   pthread_mutex_lock(&this->vm_lock);
   if (this->audio) {
-    if (this->audio->source == DVDNAV_DVDA_SOURCE_MENU) {
+    if (this->audio->source == DVDNAV_DVDA_SOURCE_MENU
+        && !this->audio->video_vm) {
       *title = 0;
       *part = DVD_MENU_Title;
+    } else if (this->audio->video_started && this->vm && this->vm->state.pgc) {
+      *title = audio_nav_title_count(this->audio) + 1;
+      *part = this->vm->state.pgN;
     } else {
       *title = this->audio->title;
       *part = this->audio->program;
@@ -265,6 +269,25 @@ dvdnav_status_t dvdnav_title_play(dvdnav_t *this, int32_t title) {
   return dvdnav_part_play(this, title, 1);
 }
 
+/* a play operation of the user starts from cleared general parameters */
+static void audio_play_begin(dvdnav_t *this) {
+  if (dvdnav_audio_uses_video_vm(this))
+    dvdnav_audio_video_leave(this, DVDNAV_VIDEO_CLOSE);
+  memset(this->audio->registers.GPRM, 0, sizeof(this->audio->registers.GPRM));
+}
+
+/* ends a play call that holds the vm lock */
+static dvdnav_status_t audio_play_end(dvdnav_t *this, audio_step_t step, const char *error) {
+  dvdnav_status_t status = step == AUDIO_STEP_AGAIN ? DVDNAV_STATUS_OK : DVDNAV_STATUS_ERR;
+
+  if (status == DVDNAV_STATUS_OK)
+    this->started = 1;
+  pthread_mutex_unlock(&this->vm_lock);
+  if (status == DVDNAV_STATUS_ERR)
+    printerr(error);
+  return status;
+}
+
 dvdnav_status_t dvdnav_program_play(dvdnav_t *this, int32_t title, int32_t pgcn, int32_t pgn) {
   if (!DVDNAV_ANSWERS(this, PROGRAM_PLAY))
     return DVDNAV_STATUS_ERR;
@@ -303,17 +326,10 @@ dvdnav_status_t dvdnav_program_play(dvdnav_t *this, int32_t title, int32_t pgcn,
 
 dvdnav_status_t dvdnav_part_play(dvdnav_t *this, int32_t title, int32_t part) {
   if (this->audio) {
-    dvdnav_status_t status;
-
     pthread_mutex_lock(&this->vm_lock);
-    status = audio_title_play(this->audio, title, part) == AUDIO_STEP_AGAIN
-             ? DVDNAV_STATUS_OK : DVDNAV_STATUS_ERR;
-    if (status == DVDNAV_STATUS_OK)
-      this->started = 1;
-    pthread_mutex_unlock(&this->vm_lock);
-    if (status == DVDNAV_STATUS_ERR)
-      printerr("That title cannot be played from the audio zone.");
-    return status;
+    audio_play_begin(this);
+    return audio_play_end(this, audio_title_play(this->audio, title, part),
+                          "That title cannot be played from the audio zone.");
   }
 
   int32_t retval;
@@ -375,9 +391,11 @@ dvdnav_status_t dvdnav_time_play(dvdnav_t *this, int32_t title,
 
 dvdnav_status_t dvdnav_stop(dvdnav_t *this) {
   pthread_mutex_lock(&this->vm_lock);
-  if (this->audio)
+  if (this->audio) {
+    if (dvdnav_audio_uses_video_vm(this))
+      dvdnav_audio_video_leave(this, DVDNAV_VIDEO_CLOSE);
     this->started = 0;
-  else
+  } else
     this->vm->stopped = 1;
   pthread_mutex_unlock(&this->vm_lock);
   return DVDNAV_STATUS_OK;
@@ -386,6 +404,14 @@ dvdnav_status_t dvdnav_stop(dvdnav_t *this) {
 dvdnav_status_t dvdnav_go_up(dvdnav_t *this) {
   if (!DVDNAV_ANSWERS(this, GO_UP))
     return DVDNAV_STATUS_ERR;
+  if (dvdnav_audio_active(this)) {
+    int ok;
+
+    pthread_mutex_lock(&this->vm_lock);
+    ok = audio_menu_go_up(this->audio);
+    pthread_mutex_unlock(&this->vm_lock);
+    return ok ? DVDNAV_STATUS_OK : DVDNAV_STATUS_ERR;
+  }
   /* A nice easy function... delegate to the VM */
   int retval;
   pthread_mutex_lock(&this->vm_lock);

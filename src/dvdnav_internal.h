@@ -225,10 +225,22 @@ struct dvdnav_s {
 
 /** HELPER FUNCTIONS **/
 
+int  dvdnav_audio_uses_video_vm(const dvdnav_t *this);
+/* what to do after a video title started from the audio zone */
+#define DVDNAV_VIDEO_CLOSE   0
+#define DVDNAV_VIDEO_TO_MENU 1
+void dvdnav_audio_video_leave(dvdnav_t *this, int to_menu);
+int  dvdnav_audio_video_left_title(const dvdnav_t *this);
+dvdnav_status_t dvdnav_audio_video_enter(dvdnav_t *this);
+dvdnav_status_t dvdnav_audio_video_back_unlock(dvdnav_t *this, uint8_t **buf,
+                                               int32_t *event, int32_t *len);
 dvdnav_status_t dvdnav_audio_next_block(dvdnav_t *this, uint8_t **buf,
                                         int32_t *event, int32_t *len);
 
-/* no virtual machine behind a DVD-Audio handle */
+/* needs the vm lock because the video machine takes over from the audio zone and gives it back */
+#define AUDIO_NAV_ACTIVE(this) \
+    ((this)->audio && !dvdnav_audio_uses_video_vm(this))
+
 /* the kinds of disc a call answers on */
 /* a video title started from the audio zone counts as DVD-Video */
 #define DVDNAV_ON_VIDEO 1
@@ -263,23 +275,27 @@ dvdnav_status_t dvdnav_audio_next_block(dvdnav_t *this, uint8_t **buf,
   X(SET_LANGUAGE,               DVDNAV_ON_VIDEO) \
   X(WAIT_SKIP,                  DVDNAV_ON_VIDEO) \
   X(PROGRAM_PLAY,               DVDNAV_ON_VIDEO) \
-  X(GO_UP,                      DVDNAV_ON_VIDEO) \
-  X(TIME_SEARCH,                DVDNAV_ON_VIDEO) \
+  X(GO_UP,                      DVDNAV_ON_BOTH) \
+  X(TIME_SEARCH,                DVDNAV_ON_BOTH) \
   X(GET_POSITION_IN_TITLE,      DVDNAV_ON_VIDEO) \
   X(JUMP_TO_SECTOR_BY_TIME,     DVDNAV_ON_VIDEO) \
-  X(GET_CURRENT_TIME,           DVDNAV_ON_VIDEO) \
-  X(SECTOR_SEARCH,              DVDNAV_ON_VIDEO) \
-  X(GET_POSITION,               DVDNAV_ON_VIDEO)
+  X(GET_CURRENT_TIME,           DVDNAV_ON_BOTH) \
+  X(SECTOR_SEARCH,              DVDNAV_ON_BOTH) \
+  X(GET_POSITION,               DVDNAV_ON_BOTH)
 
 #define DVDNAV_CALL_ID(call, discs)    DVDNAV_CALL_##call,
-#define DVDNAV_CALL_DISCS(call, discs) discs,
 enum { DVDNAV_DISC_CALLS(DVDNAV_CALL_ID) DVDNAV_CALL_COUNT };
-static const uint8_t dvdnav_call_discs[] = { DVDNAV_DISC_CALLS(DVDNAV_CALL_DISCS) };
 
-/* a call returns its empty value when the disc is not in its row */
-#define DVDNAV_ANSWERS(this, call) \
-    (dvdnav_call_discs[DVDNAV_CALL_##call] \
-     & ((this)->audio ? DVDNAV_ON_AUDIO : DVDNAV_ON_VIDEO))
+/* the same as AUDIO_NAV_ACTIVE and takes the vm lock itself
+ * use it where the lock is not held */
+int dvdnav_audio_active(dvdnav_t *this);
+
+/* a call returns its empty value when the disc is not in its row
+ * it takes the vm lock itself on a DVD-Audio handle */
+int dvdnav_answers(dvdnav_t *this, int call);
+#define DVDNAV_ANSWERS(this, call) dvdnav_answers(this, DVDNAV_CALL_##call)
+
+void dvdnav_reset_state(dvdnav_t *this);
 
 /* converts a dvd_time_t to PTS ticks */
 DVDNAV_API int64_t dvdnav_convert_time(const dvd_time_t *time);
