@@ -151,10 +151,13 @@ dvdnav_status_t dvdnav_current_title_info(dvdnav_t *this, int32_t *title, int32_
 
   pthread_mutex_lock(&this->vm_lock);
   if (this->audio) {
-    /* the album menu is title zero as a video manager menu is
-     * a track playing keeps its own title so this only reads zero while idle */
-    *title = 0;
-    *part = DVD_MENU_Title;
+    if (this->audio->source == DVDNAV_DVDA_SOURCE_MENU) {
+      *title = 0;
+      *part = DVD_MENU_Title;
+    } else {
+      *title = this->audio->title;
+      *part = this->audio->program;
+    }
     pthread_mutex_unlock(&this->vm_lock);
     return DVDNAV_STATUS_OK;
   }
@@ -203,9 +206,15 @@ dvdnav_status_t dvdnav_current_title_program(dvdnav_t *this, int32_t *title, int
 
   pthread_mutex_lock(&this->vm_lock);
   if (this->audio) {
-    *title = 0;
-    *pgcn = this->audio->page;
-    *pgn = 1;
+    if (this->audio->source == DVDNAV_DVDA_SOURCE_MENU) {
+      *title = 0;
+      *pgcn = this->audio->page;
+      *pgn = 1;
+    } else {
+      *title = this->audio->title;
+      *pgcn = this->audio->record;
+      *pgn = this->audio->program;
+    }
     pthread_mutex_unlock(&this->vm_lock);
     return DVDNAV_STATUS_OK;
   }
@@ -293,6 +302,20 @@ dvdnav_status_t dvdnav_program_play(dvdnav_t *this, int32_t title, int32_t pgcn,
 }
 
 dvdnav_status_t dvdnav_part_play(dvdnav_t *this, int32_t title, int32_t part) {
+  if (this->audio) {
+    dvdnav_status_t status;
+
+    pthread_mutex_lock(&this->vm_lock);
+    status = audio_title_play(this->audio, title, part) == AUDIO_STEP_AGAIN
+             ? DVDNAV_STATUS_OK : DVDNAV_STATUS_ERR;
+    if (status == DVDNAV_STATUS_OK)
+      this->started = 1;
+    pthread_mutex_unlock(&this->vm_lock);
+    if (status == DVDNAV_STATUS_ERR)
+      printerr("That title cannot be played from the audio zone.");
+    return status;
+  }
+
   int32_t retval;
 
   pthread_mutex_lock(&this->vm_lock);

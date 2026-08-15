@@ -7,6 +7,7 @@ dvdnav_src = files(
     'audio/audio_nav.c',
     'audio/audio_play.c',
     'audio/audio_text.c',
+    'audio/audio_title.c',
     'dvdnav.c',
     'highlight.c',
     'logger.c',

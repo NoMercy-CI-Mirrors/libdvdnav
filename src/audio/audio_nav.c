@@ -105,6 +105,15 @@ int audio_nav_start(audio_nav_t *audio) {
   if(!audio)
     return 0;
 
+  audio->interactive = 1;
+  audio->state_sent = 0;
+  audio->link_pending = 0;
+  audio->spins = 0;
+  memset(&audio->registers, 0, sizeof(audio->registers));
+
+  if(!audio_nav_starts_on_menu(audio))
+    return audio_title_play(audio, 1, 1) != AUDIO_STEP_ERROR;
+
   if(!audio->menu) {
     audio->menu = DVDOpenFile(audio->dvd, 0, DVD_READ_MENU_VOBS);
     if(!audio->menu)
@@ -112,12 +121,6 @@ int audio_nav_start(audio_nav_t *audio) {
   }
 
   audio->source = DVDNAV_DVDA_SOURCE_MENU;
-  audio->interactive = 1;
-  audio->state_sent = 0;
-  audio->link_pending = 0;
-  audio->spins = 0;
-  memset(&audio->registers, 0, sizeof(audio->registers));
-
   if(audio_menu_open_page(audio, audio_menu_entry_page(audio))
      == AUDIO_STEP_ERROR)
     return 0;
@@ -125,7 +128,20 @@ int audio_nav_start(audio_nav_t *audio) {
 }
 
 dvd_file_t *audio_nav_source_file(const audio_nav_t *audio) {
-  return audio ? audio->menu : NULL;
+  if(!audio)
+    return NULL;
+
+  return audio->source == DVDNAV_DVDA_SOURCE_AUDIO ? audio->aob : audio->menu;
+}
+
+audio_step_t audio_nav_step(audio_nav_t *audio, uint32_t *sector) {
+  if(!audio)
+    return AUDIO_STEP_ERROR;
+
+  if(audio->source == DVDNAV_DVDA_SOURCE_AUDIO && !audio->link_pending)
+    return audio_title_step(audio, sector);
+
+  return audio_menu_step(audio, sector);
 }
 
 void audio_nav_describe(const audio_nav_t *audio,
@@ -144,6 +160,8 @@ static void audio_nav_unload(audio_nav_t *audio) {
     audio->vm = NULL;
   }
   audio_text_free(audio);
+  audio_title_close(audio);
+
   free(audio->page_button);
   audio->page_button = NULL;
 
@@ -273,4 +291,12 @@ int audio_nav_part_count(const audio_nav_t *audio, int title) {
     return 0;
 
   return row->nr_chapters_in_title;
+}
+
+int audio_nav_starts_on_menu(const audio_nav_t *audio) {
+  if(!audio || !audio->amgi || !audio->amgi->amgi_mat)
+    return 0;
+
+  return audio->amgi->amgi_mat->autoplay == 0
+         && audio->amgi->amgi_mat->amgm_pgci_ut_sa != 0;
 }

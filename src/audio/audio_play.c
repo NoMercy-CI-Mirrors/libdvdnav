@@ -72,6 +72,11 @@ dvdnav_status_t dvdnav_audio_next_block(dvdnav_t *this, uint8_t **buf,
   }
 
   for(;;) {
+    if(this->file != audio_nav_source_file(audio)) {
+      this->file = audio_nav_source_file(audio);
+      dvdnav_read_cache_clear(this->cache);
+    }
+
     if(!audio->state_sent) {
       dvdnav_dvda_source_event_t *state = (dvdnav_dvda_source_event_t *)*buf;
 
@@ -79,6 +84,18 @@ dvdnav_status_t dvdnav_audio_next_block(dvdnav_t *this, uint8_t **buf,
       audio->state_sent = 1;
       (*event) = DVDNAV_DVDA_SOURCE_CHANGE;
       (*len) = sizeof(*state);
+      return DVDNAV_STATUS_OK;
+    }
+
+    if(audio->source == DVDNAV_DVDA_SOURCE_AUDIO && !audio->cell_sent) {
+      dvdnav_cell_change_event_t *cell = (dvdnav_cell_change_event_t *)*buf;
+
+      memset(cell, 0, sizeof(*cell));
+      audio->cell_sent = 1;
+      cell->cellN = audio->cell;
+      cell->pgN = audio->program;
+      (*event) = DVDNAV_CELL_CHANGE;
+      (*len) = sizeof(*cell);
       return DVDNAV_STATUS_OK;
     }
 
@@ -111,14 +128,14 @@ dvdnav_status_t dvdnav_audio_next_block(dvdnav_t *this, uint8_t **buf,
       return DVDNAV_STATUS_OK;
     }
 
-    switch(audio_menu_step(audio, &sector)) {
+    switch(audio_nav_step(audio, &sector)) {
     case AUDIO_STEP_BLOCK:
       if(dvdnav_read_cache_block(this->cache, (int)sector, 1, buf) <= 0) {
-        printerr("Error reading an album menu block.");
+        printerr("Error reading a block of the DVD-Audio disc.");
         return DVDNAV_STATUS_ERR;
       }
       (*len) = DVD_VIDEO_LB_LEN;
-      if(audio_block_is_nav(*buf)) {
+      if(audio->source != DVDNAV_DVDA_SOURCE_AUDIO && audio_block_is_nav(*buf)) {
         navRead_PCI(&this->pci, *buf + 0x2d);
         audio_nav_clamp_buttons(&this->pci);
         audio_menu_start_button(audio, &this->pci);
@@ -151,7 +168,7 @@ dvdnav_status_t dvdnav_audio_next_block(dvdnav_t *this, uint8_t **buf,
 
     case AUDIO_STEP_ERROR:
     default:
-      printerr("The album menu does not lead anywhere from here.");
+      printerr("The DVD-Audio disc does not lead anywhere from here.");
       return DVDNAV_STATUS_ERR;
     }
   }

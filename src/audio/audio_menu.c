@@ -273,6 +273,10 @@ static vm_t *audio_menu_seat(audio_nav_t *audio) {
 
 static audio_step_t audio_menu_leave(audio_nav_t *audio, const link_t *link) {
   switch(link->command) {
+  case JumpTT:
+    return audio_title_play(audio, link->data1, 1);
+  case JumpVTS_PTT:
+    return audio_title_play(audio, link->data1, link->data2);
   case JumpSS_VMGM_PGC:
   case CallSS_VMGM_PGC:
     return audio_menu_open_page(audio, link->data1);

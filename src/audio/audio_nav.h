@@ -33,10 +33,30 @@
 
 typedef struct dvdnav_s dvdnav_t;
 
+/* a title set made up from the simple audio manager chapters of one group */
+/* it stands in for the title set information when that cannot be read */
+typedef struct audio_simple_s {
+  ifo_handle_t           handle;
+  atsi_mat_t             mat;
+  atsi_title_table_t     table;
+  atsi_title_index_t     index;
+  atsi_title_record_t    record;
+  atsi_track_timestamp_t *programs;
+  atsi_track_pointer_t   *cells;
+} audio_simple_t;
+
 typedef enum {
   AUDIO_ZONE_AUDIO_ONLY = 0,
   AUDIO_ZONE_HYBRID
 } audio_zone_t;
+
+typedef enum {
+  AUDIO_STEP_BLOCK = 0,
+  AUDIO_STEP_AGAIN,     /* nothing to read yet so ask again */
+  AUDIO_STEP_STILL,
+  AUDIO_STEP_STOP,
+  AUDIO_STEP_ERROR
+} audio_step_t;
 
 typedef struct audio_nav_s {
   dvd_reader_t *dvd;            /* the audio zone */
@@ -53,9 +73,20 @@ typedef struct audio_nav_s {
 
   dvd_file_t   *menu;           /* AUDIO_TS.VOB while the album menu shows */
   int           page;           /* 1-based album menu page being read */
-  int           cell;           /* 1-based cell of that page */
-  uint32_t      block;          /* next sector of the cell, absolute in the VOB */
-  uint32_t      cell_last;      /* last sector of the cell */
+
+  dvd_file_t   *aob;            /* audio objects of the title being played */
+  ifo_handle_t *atsi;           /* the audio title set they belong to */
+  int           ats;            /* its 1-based number */
+  int           title;          /* public title number being played */
+  int           record;         /* 1-based entry of the title in that set */
+  int           program;        /* 1-based program being played */
+  int           program_last;   /* last pointer record of that program */
+  int           restart_time;   /* the program starts a new timeline */
+  int           cell_sent;
+
+  int           cell;
+  uint32_t      block;
+  uint32_t      cell_last;
   int           still_seconds;  /* how long a still holds the page */
                                 /* 0xFF waits for the listener to press a button */
   int           still_offered;
@@ -71,6 +102,13 @@ typedef struct audio_nav_s {
   int           hop_pending;
   int           palette_pending;
   int           hl_pending;
+  struct audio_simple_s *simple; /* a title record built from the simple audio manager */
+                                /* NULL while the real title set is in use */
+
+  int           resume_valid;   /* one when a menu call left a track to return to */
+  int           resume_title;   /* the title that was playing */
+  int           resume_program; /* its program */
+  int           resume_button;  /* and the button that was selected */
 
   uint8_t      *text;           /* the audio text data manager read from AUDIO_TS.IFO */
                                 /* NULL when the disc has none or it was not read yet */
@@ -82,6 +120,14 @@ typedef struct audio_nav_s {
   void                *priv;
   dvdnav_logger_cb     logcb;
 } audio_nav_t;
+
+/* builds a stand-in title set from the chapters of one group of the simple audio manager */
+/* skip chapters of the group are left out first and count chapters are taken after them */
+/* a count of 0 takes every chapter that is left */
+/* NULL when the disc has no such table or no chapter is left */
+audio_simple_t *audio_simple_build(const samg_mat_t *samg, int group, int title,
+                                   int skip, int count);
+void audio_simple_free(audio_simple_t *simple);
 
 /* finds one item text and gives it back as the bytes of the disc the caller frees */
 /* charset_name is set to the iconv name of their encoding and is not freed */
@@ -113,6 +159,8 @@ int audio_nav_start(audio_nav_t *audio);
 
 dvd_file_t *audio_nav_source_file(const audio_nav_t *audio);
 
+audio_step_t audio_nav_step(audio_nav_t *audio, uint32_t *sector);
+
 int audio_nav_title_count(const audio_nav_t *audio);
 
 const track_info_t *audio_nav_title(const audio_nav_t *audio, int title);
@@ -120,6 +168,7 @@ const track_info_t *audio_nav_title(const audio_nav_t *audio, int title);
 int audio_nav_part_count(const audio_nav_t *audio, int title);
 
 int audio_nav_title_is_audio(const track_info_t *row);
+int audio_nav_starts_on_menu(const audio_nav_t *audio);
 
 void audio_nav_describe(const audio_nav_t *audio,
                         dvdnav_dvda_source_event_t *state);
@@ -128,19 +177,18 @@ int audio_menu_page_count(const audio_nav_t *audio);
 const pgc_t *audio_menu_page(const audio_nav_t *audio, int page);
 int audio_menu_entry_page(const audio_nav_t *audio);
 
-typedef enum {
-  AUDIO_STEP_BLOCK = 0,
-  AUDIO_STEP_AGAIN,     /* nothing yet ask again */
-  AUDIO_STEP_STILL,
-  AUDIO_STEP_STOP,
-  AUDIO_STEP_ERROR
-} audio_step_t;
-
 audio_step_t audio_menu_step(audio_nav_t *audio, uint32_t *sector);
 
 audio_step_t audio_menu_open_page(audio_nav_t *audio, int page);
 
 void audio_menu_start_button(audio_nav_t *audio, const pci_t *pci);
+
+const atsi_title_record_t *audio_title_record(const audio_nav_t *audio);
+audio_step_t audio_title_play(audio_nav_t *audio, int title, int part);
+
+audio_step_t audio_title_step(audio_nav_t *audio, uint32_t *sector);
+
+void audio_title_close(audio_nav_t *audio);
 
 int audio_menu_move_page(audio_nav_t *audio, int step);
 

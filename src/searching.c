@@ -1547,3 +1547,48 @@ dvdnav_status_t dvdnav_get_dvda_title_group(dvdnav_t *this, int32_t title, int *
   pthread_mutex_unlock(&this->vm_lock);
   return status;
 }
+static int downmix_gain(uint8_t code) {
+  if(code == 0xff)
+    return DVDNAV_DVDA_DOWNMIX_MUTED;
+  if(code <= 199)
+    return -((int)code * 2007 + 50) / 100;
+  return -4014 - (((int)code - 200) * 4014 + 50) / 100;
+}
+
+dvdnav_status_t dvdnav_get_dvda_downmix(dvdnav_t *this, dvdnav_dvda_downmix_t *downmix) {
+  const atsi_title_record_t *record = NULL;
+  const atsi_track_timestamp_t *program;
+  const downmix_coeff_t *table;
+  const uint8_t *raw;
+  audio_nav_t *audio;
+  int ok = 0;
+
+  if(!this || !downmix || !this->audio)
+    return DVDNAV_STATUS_ERR;
+
+  audio = this->audio;
+  pthread_mutex_lock(&this->vm_lock);
+  if(audio->atsi && audio->atsi->atsi_mat)
+    record = audio_title_record(audio);
+
+  if(record && record->atsi_track_timestamp_rows
+     && audio->program >= 1 && audio->program <= record->nr_tracks
+     && (audio->source == DVDNAV_DVDA_SOURCE_AUDIO || audio->source == DVDNAV_DVDA_SOURCE_STILL)) {
+    program = &record->atsi_track_timestamp_rows[audio->program - 1];
+    table = &audio->atsi->atsi_mat->downmix_coefficients[program->prog_downmix_flags & 0x0f];
+    raw = (const uint8_t *)&table->zero_1;
+
+    memset(downmix, 0, sizeof(*downmix));
+    downmix->stereo_prohibited = (program->prog_downmix_flags >> 5) & 1;
+    downmix->valid = !((program->prog_downmix_flags >> 4) & 1);
+    downmix->table = program->prog_downmix_flags & 0x0f;
+    downmix->phase = (raw[0] << 8) | raw[1];
+    for(int i = 0; i < 6; i++) {
+      downmix->left[i] = downmix_gain(table->dm_coef[i].left);
+      downmix->right[i] = downmix_gain(table->dm_coef[i].right);
+    }
+    ok = 1;
+  }
+  pthread_mutex_unlock(&this->vm_lock);
+  return ok ? DVDNAV_STATUS_OK : DVDNAV_STATUS_ERR;
+}

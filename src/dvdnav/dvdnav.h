@@ -450,6 +450,29 @@ DVDNAV_API dvdnav_status_t dvdnav_get_dvda_text(dvdnav_t *self, const char *lang
                                                 int group, int track, int sub, int item, char **text,
                                                 const char **charset);
 
+/* how the disc wants the track on screen mixed down to two channels */
+#define DVDNAV_DVDA_DOWNMIX_MUTED (-32768)
+
+typedef struct {
+  int      stereo_prohibited; /* nonzero when the disc forbids a two channel mix of this track */
+  int      valid;             /* nonzero when the coefficient table below applies to this track */
+  int      table;             /* which of the 16 down-mix tables the track uses */
+  unsigned phase;             /* the 16 phase bits of the table, in the order the disc stores them */
+  int      left[6];           /* gain of each channel into the left output in hundredths of a dB */
+  int      right[6];          /* gain of each channel into the right output in hundredths of a dB */
+} dvdnav_dvda_downmix_t;
+/* the channels follow the stream in the order Lf and Rf and C and Ls and Rs and LFE */
+/* DVDNAV_DVDA_DOWNMIX_MUTED in a gain means the channel is silent in that output */
+
+/* gives the down-mix of the track that is playing
+ * fails on a DVD-Video handle or when no audio track plays */
+DVDNAV_API dvdnav_status_t dvdnav_get_dvda_downmix(dvdnav_t *self,
+                                                   dvdnav_dvda_downmix_t *downmix);
+
+/* gives the title group a title belongs to from 1 to 9
+ * title is the number the title calls use from 1
+ * aott is set to nonzero when the title comes from the audio only title table
+ * fails on a DVD-Video handle or for a title this disc does not have */
 /*
  * Play the specified amount of parts of the specified title of
  * the DVD then STOP.
