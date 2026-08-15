@@ -149,6 +149,10 @@ subdir('src/dvdnav')
 
 subdir('src')
 
+if not meson.is_subproject()
+    subdir('test')
+endif
+
 subdir('examples')
 
 subdir('doc')

@@ -95,6 +95,7 @@ static int audio_nav_load(audio_nav_t *audio) {
 }
 
 static void audio_nav_unload(audio_nav_t *audio) {
+  audio_text_free(audio);
   if(audio->amgi) {
     ifoClose(audio->amgi);
     audio->amgi = NULL;
@@ -159,4 +160,61 @@ void audio_nav_close(audio_nav_t *audio) {
   audio_nav_unload(audio);
   free(audio->path);
   free(audio);
+}
+
+static const tracks_info_table_t *audio_nav_public_title_table(const audio_nav_t *audio) {
+  if(!audio || !audio->amgi)
+    return NULL;
+
+  return audio->title_table == 1 ? audio->amgi->info_table_first_sector
+                                 : audio->amgi->info_table_second_sector;
+}
+
+int audio_nav_titles_are_aott(const audio_nav_t *audio) {
+  return audio && audio->amgi
+         && audio_nav_public_title_table(audio) == audio->amgi->info_table_second_sector;
+}
+
+int audio_nav_title_is_audio(const track_info_t *row) {
+  return row && (row->type_and_rank & 0x80) != 0;
+}
+
+int audio_nav_title_count(const audio_nav_t *audio) {
+  const tracks_info_table_t *table = audio_nav_public_title_table(audio);
+  int count = 0;
+
+  if(!table || !table->tracks_info)
+    return 0;
+
+  for(int i = 0; i < table->nr_of_titles; i++)
+    if(table->tracks_info[i].type_and_rank != 0)
+      count++;
+
+  return count;
+}
+
+const track_info_t *audio_nav_title(const audio_nav_t *audio, int title) {
+  const tracks_info_table_t *table = audio_nav_public_title_table(audio);
+  int seen = 0;
+
+  if(!table || !table->tracks_info || title < 1)
+    return NULL;
+
+  for(int i = 0; i < table->nr_of_titles; i++) {
+    if(table->tracks_info[i].type_and_rank == 0)
+      continue;
+    if(++seen == title)
+      return &table->tracks_info[i];
+  }
+
+  return NULL;
+}
+
+int audio_nav_part_count(const audio_nav_t *audio, int title) {
+  const track_info_t *row = audio_nav_title(audio, title);
+
+  if(!row)
+    return 0;
+
+  return row->nr_chapters_in_title;
 }

@@ -357,6 +357,86 @@ DVDNAV_API dvdnav_status_t dvdnav_program_play(dvdnav_t *self, int32_t title, in
  */
 DVDNAV_API uint32_t dvdnav_describe_title_chapters(dvdnav_t *self, int32_t title, uint64_t **times, uint64_t *duration);
 
+/* one chapter of the simple audio manager table */
+typedef struct {
+  int      group;          /* the title group the chapter belongs to from 1 */
+  int      chapter;        /* the chapter number inside the group from 1 */
+  int      first_of_group; /* nonzero on the first chapter of its group */
+  uint32_t start_pts;      /* where the chapter starts in 90 kHz ticks */
+  uint32_t length_pts;     /* how long the chapter lasts in 90 kHz ticks */
+  uint32_t first_sector;   /* the first sector of the chapter counted from the start of the volume */
+  uint32_t last_sector;    /* the last sector of the chapter counted from the start of the volume */
+} dvdnav_dvda_simple_chapter_t;
+
+/* how many chapters the simple audio manager lists
+ * a player that cannot run the full navigation reads this flat table instead
+ * 0 on a DVD-Video handle or a disc without the table */
+DVDNAV_API uint32_t dvdnav_get_dvda_simple_chapter_count(dvdnav_t *self);
+
+/* gives chapter number index of the simple audio manager counting from 0
+ * fails when the index is past the last chapter */
+DVDNAV_API dvdnav_status_t dvdnav_get_dvda_simple_chapter(dvdnav_t *self, uint32_t index,
+                                                          dvdnav_dvda_simple_chapter_t *chapter);
+
+/* which disc of a set this is */
+typedef struct {
+  int volume;   /* the number of this disc in the set from 1 */
+  int volumes;  /* how many discs the set has */
+  int side;     /* the side of this disc as the manager records it */
+} dvdnav_dvda_volume_t;
+
+/* gives the position of this disc in its set
+ * a player uses it to say which disc to insert next
+ * fails on a DVD-Video handle */
+DVDNAV_API dvdnav_status_t dvdnav_get_dvda_volume(dvdnav_t *self, dvdnav_dvda_volume_t *volume);
+
+/* gives the title group a title belongs to from 1 to 9
+ * title is the number the title calls use from 1
+ * fails on a DVD-Video handle or for a title this disc does not have */
+DVDNAV_API dvdnav_status_t dvdnav_get_dvda_title_group(dvdnav_t *self, int32_t title, int *group);
+
+/* one page of real-time text like lyrics */
+typedef struct {
+  int64_t  pts;           /* when the page is shown in 90 kHz ticks */
+  uint32_t display_ticks; /* the longest it stays when nothing replaces it in 90 kHz ticks */
+  int      repeat;        /* nonzero when the page is the same as the one before */
+  char    *text;          /* the page as the disc wrote it with the lines split by a line feed */
+                          /* the caller frees it with free */
+  const char *charset;    /* iconv name of the encoding of text like SHIFT_JIS */
+} dvdnav_dvda_text_page_t;
+
+/* reads the real-time text out of one 2048 byte block of the audio objects
+ * lang is a two letter language code and falls back to the first language of the packet
+ * fails when the block holds no real-time text packet
+ * a block comes from dvdnav_get_next_block while the source is DVDNAV_DVDA_SOURCE_AUDIO
+ * only programs whose real-time information flags are set carry these packets */
+DVDNAV_API dvdnav_status_t dvdnav_dvda_parse_realtime_text(const uint8_t *block, const char *lang,
+                                                           dvdnav_dvda_text_page_t *page);
+
+/* which part of the disc an audio text belongs to */
+typedef enum {
+  DVDNAV_DVDA_TEXT_ALBUM = 1,  /* the whole disc */
+  DVDNAV_DVDA_TEXT_GROUP,      /* one title group */
+  DVDNAV_DVDA_TEXT_TRACK       /* one track of a title group */
+} dvdnav_dvda_text_level_t;
+
+/* gives one text of the audio text data manager as the disc wrote it in text
+ * charset gets the iconv name of its encoding like ISO-8859-1 or SHIFT_JIS
+ * the caller frees text with free and charset is not freed
+ * lang is a two letter language code like en and falls back to the first language on the disc
+ * group is the title group from 1 to 9 and track counts from 1 inside that group
+ * both are ignored for the album level
+ * aott is nonzero for the groups of the audio only title table
+ * and -1 for the table the title list comes from
+ * item is the application code of Annex A
+ * like 0x30 for the album title, 0x40 for a song name and 0x7C for the leading musician
+ * item 0 gives the first text of the entry whatever its code
+ * fails on a DVD-Video handle or when the disc has no such text */
+DVDNAV_API dvdnav_status_t dvdnav_get_dvda_text(dvdnav_t *self, const char *lang,
+                                                dvdnav_dvda_text_level_t level, int aott,
+                                                int group, int track, int item, char **text,
+                                                const char **charset);
+
 /*
  * Play the specified amount of parts of the specified title of
  * the DVD then STOP.

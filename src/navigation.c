@@ -32,6 +32,7 @@
 #include "vm/decoder.h"
 #include "vm/vm.h"
 #include "dvdnav_internal.h"
+#include "audio/audio_nav.h"
 
 /* Navigation API calls */
 
@@ -54,6 +55,13 @@ dvdnav_status_t dvdnav_wait_skip(dvdnav_t *this) {
 }
 
 dvdnav_status_t dvdnav_get_number_of_titles(dvdnav_t *this, int32_t *titles) {
+  if (this->audio) {
+    pthread_mutex_lock(&this->vm_lock);
+    (*titles) = audio_nav_title_count(this->audio);
+    pthread_mutex_unlock(&this->vm_lock);
+    return DVDNAV_STATUS_OK;
+  }
+
   if (!this->vm->vmgi) {
     printerr("Bad VM state.");
     return DVDNAV_STATUS_ERR;
@@ -84,6 +92,22 @@ static dvdnav_status_t get_title_by_number(dvdnav_t *this, int32_t title,
 
 dvdnav_status_t dvdnav_get_number_of_parts(dvdnav_t *this, int32_t title, int32_t *parts) {
   const title_info_t *info;
+
+  if (this->audio) {
+    int found;
+
+    pthread_mutex_lock(&this->vm_lock);
+    found = audio_nav_title(this->audio, title) != NULL;
+    if (found)
+      (*parts) = audio_nav_part_count(this->audio, title);
+    pthread_mutex_unlock(&this->vm_lock);
+    if (!found) {
+      printerr("Passed a title number out of range.");
+      return DVDNAV_STATUS_ERR;
+    }
+    return DVDNAV_STATUS_OK;
+  }
+
   dvdnav_status_t status = get_title_by_number(this, title, &info);
   if(status == DVDNAV_STATUS_OK)
       (*parts) = info->nr_of_ptts;
@@ -91,6 +115,18 @@ dvdnav_status_t dvdnav_get_number_of_parts(dvdnav_t *this, int32_t title, int32_
 }
 
 dvdnav_status_t dvdnav_get_number_of_angles(dvdnav_t *this, int32_t title, int32_t *angles) {
+  if (this->audio) {
+    int found;
+
+    pthread_mutex_lock(&this->vm_lock);
+    found = audio_nav_title(this->audio, title) != NULL;
+    pthread_mutex_unlock(&this->vm_lock);
+    if (!found)
+      return DVDNAV_STATUS_ERR;
+    *angles = 1;
+    return DVDNAV_STATUS_OK;
+  }
+
     const title_info_t *info;
     dvdnav_status_t status = get_title_by_number(this, title, &info);
     if(status == DVDNAV_STATUS_OK)

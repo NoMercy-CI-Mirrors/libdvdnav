@@ -4,6 +4,7 @@
 # libdvdnav source files
 dvdnav_src = files(
     'audio/audio_nav.c',
+    'audio/audio_text.c',
     'dvdnav.c',
     'highlight.c',
     'logger.c',
@@ -40,6 +41,20 @@ libdvdnav = library('dvdnav', dvdnav_src,
     version: dvdnav_soname_version,
     install: true,
 )
+
+# The same sources with nothing hidden, so the tests can reach internals
+libdvdnav_internal = static_library('dvdnav_internal', dvdnav_src,
+    include_directories: dvdnav_inc_dirs,
+    dependencies: [
+        dvdread_dependency,
+        thread_dependency,
+    ],
+    build_by_default: false,
+)
+
+dvdnav_internal_dep = declare_dependency(link_with: libdvdnav_internal,
+    include_directories: dvdnav_inc_dirs,
+    dependencies: [dvdread_dependency, thread_dependency])
 
 # Make the library usable as a dependency in this and other projects
 dvdnav_dep = declare_dependency(link_with: libdvdnav,

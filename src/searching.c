@@ -35,6 +35,7 @@
 #include "vm/decoder.h"
 #include "vm/vm.h"
 #include "dvdnav_internal.h"
+#include "audio/audio_nav.h"
 #include "logger.h"
 #include <dvdread/ifo_read.h>
 
@@ -636,6 +637,21 @@ dvdnav_status_t dvdnav_get_position_in_title(dvdnav_t *this,
 }
 
 uint32_t dvdnav_describe_title_chapters(dvdnav_t *this, int32_t title, uint64_t **times, uint64_t *duration) {
+  if(this->audio) {
+    const track_info_t *row;
+
+    /* the audio zone times the title but not its parts so no chapters are listed */
+    *times = NULL;
+    *duration = 0;
+    pthread_mutex_lock(&this->vm_lock);
+    row = audio_nav_title(this->audio, title);
+    if(row)
+      *duration = row->len_audio_zone_pts;
+    pthread_mutex_unlock(&this->vm_lock);
+
+    return 0;
+  }
+
   int32_t retval=0;
   uint16_t parts, i;
   const title_info_t *ptitle = NULL;
@@ -1362,4 +1378,102 @@ dvdnav_status_t dvdnav_jump_to_sector_by_time(dvdnav_t *this,
 
 exit:
   return result;
+}
+
+
+dvdnav_status_t dvdnav_get_dvda_text(dvdnav_t *this, const char *lang,
+                                     dvdnav_dvda_text_level_t level, int aott,
+                                     int group, int track, int item, char **text,
+                                     const char **charset) {
+
+  if(!this || !text || !charset || !this->audio)
+    return DVDNAV_STATUS_ERR;
+
+  pthread_mutex_lock(&this->vm_lock);
+  if(aott < 0)
+    aott = audio_nav_titles_are_aott(this->audio);
+  *text = audio_text_get(this->audio, lang, level, aott, group, track, item, charset);
+  pthread_mutex_unlock(&this->vm_lock);
+  return *text ? DVDNAV_STATUS_OK : DVDNAV_STATUS_ERR;
+}
+
+dvdnav_status_t dvdnav_get_dvda_volume(dvdnav_t *this, dvdnav_dvda_volume_t *volume) {
+  const amgi_mat_t *mat;
+  dvdnav_status_t status = DVDNAV_STATUS_ERR;
+
+  if(!this || !volume || !this->audio)
+    return DVDNAV_STATUS_ERR;
+
+  pthread_mutex_lock(&this->vm_lock);
+  mat = this->audio->amgi ? this->audio->amgi->amgi_mat : NULL;
+  if(mat) {
+    volume->volume = mat->amg_this_volume_nr;
+    volume->volumes = mat->amg_nr_of_volumes;
+    volume->side = mat->disc_side;
+    status = DVDNAV_STATUS_OK;
+  }
+  pthread_mutex_unlock(&this->vm_lock);
+  return status;
+}
+
+/* the caller holds vm_lock */
+static const samg_mat_t *dvda_simple_table(const dvdnav_t *this) {
+  return this->audio && this->audio->amgi ? this->audio->amgi->samg_mat : NULL;
+}
+
+uint32_t dvdnav_get_dvda_simple_chapter_count(dvdnav_t *this) {
+  const samg_mat_t *samg;
+  uint32_t count;
+
+  if(!this)
+    return 0;
+
+  pthread_mutex_lock(&this->vm_lock);
+  samg = dvda_simple_table(this);
+  count = samg ? samg->nr_chapters : 0;
+  pthread_mutex_unlock(&this->vm_lock);
+  return count;
+}
+
+dvdnav_status_t dvdnav_get_dvda_simple_chapter(dvdnav_t *this, uint32_t index,
+                                               dvdnav_dvda_simple_chapter_t *chapter) {
+  const samg_mat_t *samg;
+  dvdnav_status_t status = DVDNAV_STATUS_ERR;
+
+  if(!this || !chapter)
+    return DVDNAV_STATUS_ERR;
+
+  pthread_mutex_lock(&this->vm_lock);
+  samg = dvda_simple_table(this);
+  if(samg && samg->samg_chapters && index < samg->nr_chapters) {
+    const samg_chapter_t *row = &samg->samg_chapters[index];
+
+    chapter->group = row->group_num;
+    chapter->chapter = row->chapter_num;
+    chapter->first_of_group = (row->record_code & 0x80) != 0;
+    chapter->start_pts = row->timestamp_pts;
+    chapter->length_pts = row->chapter_len;
+    chapter->first_sector = row->start_sector_1;
+    chapter->last_sector = row->end_sector;
+    status = DVDNAV_STATUS_OK;
+  }
+  pthread_mutex_unlock(&this->vm_lock);
+  return status;
+}
+
+dvdnav_status_t dvdnav_get_dvda_title_group(dvdnav_t *this, int32_t title, int *group) {
+  const track_info_t *row;
+  dvdnav_status_t status = DVDNAV_STATUS_ERR;
+
+  if(!this || !group || !this->audio)
+    return DVDNAV_STATUS_ERR;
+
+  pthread_mutex_lock(&this->vm_lock);
+  row = audio_nav_title(this->audio, title);
+  if(row && audio_nav_title_is_audio(row)) {
+    *group = row->type_and_rank & 0x0f;
+    status = DVDNAV_STATUS_OK;
+  }
+  pthread_mutex_unlock(&this->vm_lock);
+  return status;
 }
