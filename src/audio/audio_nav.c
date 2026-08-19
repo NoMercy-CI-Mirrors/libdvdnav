@@ -1,0 +1,162 @@
+/*
+ * Copyright (C) 2026 Saifelden Mohamed Ismail, VideoLAN
+ *
+ * Authors: Saifelden Mohamed Ismail <saifeldenmi@gmail.com>
+ *
+ * This file is part of libdvdnav, a DVD navigation library.
+ *
+ * libdvdnav is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public License
+ * as published by the Free Software Foundation; either version 2.1 of
+ * the License, or (at your option) any later version.
+ *
+ * libdvdnav is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with libdvdnav; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+ */
+
+#ifdef HAVE_CONFIG_H
+#include "config.h"
+#endif
+
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <dvdread/dvd_reader.h>
+#include <dvdread/ifo_read.h>
+#include <dvdread/ifo_types.h>
+
+#include "audio_nav.h"
+
+static void audio_nav_log(void *priv, dvd_logger_level_t level,
+                          const char *fmt, va_list list) {
+  audio_nav_t *audio = priv;
+
+  if(audio->logcb.pf_log)
+    audio->logcb.pf_log(audio->priv, (dvdnav_logger_level_t)level, fmt, list);
+}
+
+static int audio_nav_probe_hybrid(dvd_reader_t *video) {
+  ifo_handle_t *vmgi;
+  int hybrid;
+
+  if(!video)
+    return 0;
+
+  vmgi = ifoOpen(video, 0);
+  if(!vmgi)
+    return 0;
+
+  /* vmgi_mat is the same field as samg_mat on an audio handle */
+  /* so the format is checked first */
+  hybrid = vmgi->ifo_format == IFO_VIDEO
+           && vmgi->vmgi_mat
+           && vmgi->vmgi_mat->vmg_nr_of_title_sets > 0;
+
+  ifoClose(vmgi);
+  return hybrid;
+}
+
+static int audio_nav_load(audio_nav_t *audio) {
+  dvd_logger_cb bridge = { .pf_log = audio_nav_log };
+  const dvd_logger_cb *logcb = audio->logcb.pf_log ? &bridge : NULL;
+
+  audio->dvd = DVDOpenAudio(audio, logcb, audio->path);
+  if(!audio->dvd)
+    return 0;
+
+  audio->amgi = ifoOpen(audio->dvd, 0);
+  if(!audio->amgi || audio->amgi->ifo_format != IFO_AUDIO)
+    return 0;
+
+  audio->video = DVDOpen2(audio, logcb, audio->path);
+  if(audio_nav_probe_hybrid(audio->video)) {
+    audio->zone = AUDIO_ZONE_HYBRID;
+    audio->title_table = 1;
+  } else {
+    DVDClose(audio->video);
+    audio->video = NULL;
+  }
+
+  if(audio->zone != AUDIO_ZONE_HYBRID) {
+    audio->zone = AUDIO_ZONE_AUDIO_ONLY;
+    audio->title_table = 2;
+  }
+
+  audio->source = DVDNAV_DVDA_SOURCE_MENU;
+  audio->interactive = 1;
+  return 1;
+}
+
+static void audio_nav_unload(audio_nav_t *audio) {
+  if(audio->amgi) {
+    ifoClose(audio->amgi);
+    audio->amgi = NULL;
+  }
+  if(audio->video) {
+    DVDClose(audio->video);
+    audio->video = NULL;
+  }
+  if(audio->dvd) {
+    DVDClose(audio->dvd);
+    audio->dvd = NULL;
+  }
+}
+
+audio_nav_t *audio_nav_open(void *priv, const dvdnav_logger_cb *logcb,
+                            const char *path) {
+  audio_nav_t *audio;
+
+  audio = calloc(1, sizeof(*audio));
+  if(!audio)
+    return NULL;
+
+  audio->path = strdup(path);
+  if(!audio->path) {
+    free(audio);
+    return NULL;
+  }
+
+  audio->priv = priv;
+  if(logcb)
+    audio->logcb = *logcb;
+
+  if(!audio_nav_load(audio)) {
+    audio_nav_close(audio);
+    return NULL;
+  }
+
+  return audio;
+}
+
+int audio_nav_reset(audio_nav_t *audio) {
+  if(!audio || !audio->path)
+    return 0;
+
+  audio_nav_unload(audio);
+  audio->zone = AUDIO_ZONE_AUDIO_ONLY;
+  return audio_nav_load(audio);
+}
+
+audio_nav_t *audio_nav_dup(const audio_nav_t *src) {
+  if(!src || !src->path)
+    return NULL;
+
+  return audio_nav_open(src->priv, src->logcb.pf_log ? &src->logcb : NULL,
+                        src->path);
+}
+
+void audio_nav_close(audio_nav_t *audio) {
+  if(!audio)
+    return;
+
+  audio_nav_unload(audio);
+  free(audio->path);
+  free(audio);
+}

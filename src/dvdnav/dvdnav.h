@@ -108,6 +108,16 @@ typedef struct
  * storage via custom implementation of seek/read functions.
  *
  * The resulting dvdnav_t handle will be written to *dest.
+ *
+ * a path whose last part is AUDIO_TS opens the audio zone of the disc that holds it
+ * like a path ending in VIDEO_TS opens the video zone
+ * it names the zone and needs no such directory so an image or a device takes it too
+ * the titles come from the audio only title table
+ * or from the audio title table when the other one lists no audio
+ * the path without the suffix stays DVD-Video
+ * it opens the video zone of a hybrid disc and fails on an audio-only one
+ * titles and parts then come from the audio zone
+ * a stream open has no path and stays DVD-Video
  */
 DVDNAV_API dvdnav_status_t dvdnav_open(dvdnav_t **dest, const char *path);
 DVDNAV_API dvdnav_status_t
@@ -120,6 +130,8 @@ DVDNAV_API dvdnav_status_t dvdnav_open_stream2(dvdnav_t **dest,
                                     void *priv, const dvdnav_logger_cb *,
                                     dvdnav_stream_cb *stream_cb);
 
+/* a DVD-Audio handle is duplicated by opening the same disc again
+ * the copy starts from the beginning and keeps nothing of the position */
 DVDNAV_API dvdnav_status_t dvdnav_dup(dvdnav_t **dest, dvdnav_t *src);
 DVDNAV_API dvdnav_status_t dvdnav_free_dup(dvdnav_t * _this);
 

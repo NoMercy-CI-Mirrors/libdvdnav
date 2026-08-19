@@ -217,6 +217,8 @@ struct dvdnav_s {
   /* Read-ahead cache */
   read_cache_t *cache;
 
+  struct audio_nav_s *audio;
+
   /* Errors */
   char err_str[MAX_ERR_LEN];
 };

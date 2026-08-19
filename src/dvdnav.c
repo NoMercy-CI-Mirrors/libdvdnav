@@ -32,6 +32,7 @@
 #include <dvdread/dvd_reader.h>
 #include <dvdread/nav_types.h>
 
+#include <ctype.h>
 #include <inttypes.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -43,6 +44,7 @@
 #include "vm/vm.h"
 #include "vm/getset.h"
 #include "dvdnav_internal.h"
+#include "audio/audio_nav.h"
 #include "logger.h"
 #include "read_cache.h"
 #include <dvdread/nav_read.h>
@@ -51,6 +53,9 @@ static dvdnav_status_t dvdnav_clear(dvdnav_t * this) {
   /* clear everything except file, vm, mutex, readahead */
 
   pthread_mutex_lock(&this->vm_lock);
+  /* on an audio disc the audio side owns every open file */
+  if (this->audio)
+    this->file = NULL;
   if (this->file) DVDCloseFile(this->file);
   this->file = NULL;
 
@@ -86,10 +91,21 @@ dvdnav_status_t dvdnav_dup(dvdnav_t **dest, dvdnav_t *src) {
   this->vm = NULL;
   this->path = NULL;
   this->cache = NULL;
+  this->audio = NULL;
+
+  if(src->audio) {
+    this->audio = audio_nav_dup(src->audio);
+    if(!this->audio) {
+      free(this);
+      return DVDNAV_STATUS_ERR;
+    }
+    this->started = 0;
+  }
 
   pthread_mutex_init(&this->vm_lock, NULL);
 
-  this->vm = vm_new_copy(src->vm);
+  this->vm = this->audio ? vm_new_vm(src->priv, src->logcb.pf_log ? &src->logcb : NULL)
+                         : vm_new_copy(src->vm);
   if (!this->vm)
     goto fail;
 
@@ -108,6 +124,7 @@ dvdnav_status_t dvdnav_dup(dvdnav_t **dest, dvdnav_t *src) {
 fail:
     printerr("Error initialising the DVD VM.");
     pthread_mutex_destroy(&this->vm_lock);
+    audio_nav_close(this->audio);
     vm_free_vm(this->vm);
     free(this->path);
     free(this);
@@ -130,6 +147,9 @@ dvdnav_status_t dvdnav_free_dup(dvdnav_t *this) {
     pthread_mutex_unlock(&this->vm_lock);
   }
 
+  audio_nav_close(this->audio);
+  this->audio = NULL;
+
   /* Free the VM */
   if(this->vm)
     vm_free_copy(this->vm);
@@ -149,12 +169,63 @@ dvdnav_status_t dvdnav_free_dup(dvdnav_t *this) {
   return DVDNAV_STATUS_OK;
 }
 
+static dvdnav_status_t dvdnav_open_audio_common(dvdnav_t **dest, void *priv,
+                                                const dvdnav_logger_cb *logcb,
+                                                const char *root,
+                                                const char *path);
+
+/* the AUDIO_TS suffix names the zone and is never looked up on the filesystem */
+static char *dvdnav_audio_zone(const char *path) {
+  static const char zone[] = "AUDIO_TS";
+  size_t len = path ? strlen(path) : 0;
+  char *root;
+
+  while(len && (path[len - 1] == '/' || path[len - 1] == '\\'))
+    len--;
+  if(len < sizeof(zone) - 1)
+    return NULL;
+  for(size_t i = 0; i < sizeof(zone) - 1; i++)
+    if(toupper((unsigned char)path[len + 1 + i - sizeof(zone)]) != zone[i])
+      return NULL;
+
+  len -= sizeof(zone) - 1;
+  if(!len)
+    return strdup(".");
+  if(path[len - 1] != '/' && path[len - 1] != '\\')
+    return NULL;
+  /* a drive letter keeps its separator */
+  while(len > 1 && path[len - 2] != ':'
+        && (path[len - 1] == '/' || path[len - 1] == '\\'))
+    len--;
+
+  root = malloc(len + 1);
+  if(root) {
+    memcpy(root, path, len);
+    root[len] = '\0';
+  }
+  return root;
+}
+
 static dvdnav_status_t dvdnav_open_common(dvdnav_t** dest,
                                           void *priv, const dvdnav_logger_cb *logcb,
                                           const char *path,
                                           dvdnav_stream_cb *stream_cb) {
   dvdnav_t *this;
   struct timeval time;
+  char *audio_root;
+
+  audio_root = dvdnav_audio_zone(path);
+  if(audio_root) {
+    dvdnav_status_t status = dvdnav_open_audio_common(dest, priv, logcb,
+                                                      audio_root, path);
+    free(audio_root);
+    return status;
+  }
+
+  /* Seed the random numbers. So that the DVD VM Command rand()
+   * gives a different start value each time a DVD is played. */
+  gettimeofday(&time, NULL);
+  srand(time.tv_usec);
 
   /* Create a new structure */
   (*dest) = NULL;
@@ -195,11 +266,6 @@ static dvdnav_status_t dvdnav_open_common(dvdnav_t** dest,
   if(!this->cache)
     goto fail;
 
-  /* Seed the random numbers. So that the DVD VM Command rand()
-   * gives a different start value each time a DVD is played. */
-  gettimeofday(&time, NULL);
-  srand(time.tv_usec);
-
   dvdnav_clear(this);
 
   (*dest) = this;
@@ -234,6 +300,60 @@ dvdnav_status_t dvdnav_open_stream2(dvdnav_t** dest,
   return dvdnav_open_common(dest, priv, logcb, NULL, stream_cb);
 }
 
+static dvdnav_status_t dvdnav_open_audio_common(dvdnav_t **dest,
+                                                void *priv,
+                                                const dvdnav_logger_cb *logcb,
+                                                const char *root,
+                                                const char *path) {
+  dvdnav_t *this;
+
+  (*dest) = NULL;
+  this = (dvdnav_t*)calloc(1, sizeof(dvdnav_t));
+  if(!this)
+    return DVDNAV_STATUS_ERR;
+
+  this->priv = priv;
+  if(logcb)
+    this->logcb = *logcb;
+
+  pthread_mutex_init(&this->vm_lock, NULL);
+  printerr("");
+
+  /* the video machine is never started on an audio disc */
+  /* but the shared paths still expect it */
+  this->vm = vm_new_vm(priv, logcb);
+  if(!this->vm)
+    goto fail;
+
+  this->audio = audio_nav_open(priv, logcb, root);
+  if(!this->audio)
+    goto fail;
+
+  /* the caller's path keeps the zone so opening it again selects the same one */
+  this->path = strdup(path);
+  if(!this->path)
+    goto fail;
+
+  this->cache = dvdnav_read_cache_new(this);
+  if(!this->cache)
+    goto fail;
+
+  this->started = 0;
+  this->use_read_ahead = 0;
+
+  (*dest) = this;
+  return DVDNAV_STATUS_OK;
+
+fail:
+  printerr("Error opening the DVD-Audio disc.");
+  audio_nav_close(this->audio);
+  vm_free_vm(this->vm);
+  pthread_mutex_destroy(&this->vm_lock);
+  free(this->path);
+  free(this);
+  return DVDNAV_STATUS_ERR;
+}
+
 dvdnav_status_t dvdnav_close(dvdnav_t *this) {
 
 #ifdef LOG_DEBUG
@@ -249,6 +369,9 @@ dvdnav_status_t dvdnav_close(dvdnav_t *this) {
     this->file = NULL;
     pthread_mutex_unlock(&this->vm_lock);
   }
+
+  audio_nav_close(this->audio);
+  this->audio = NULL;
 
   /* Free the VM */
   if(this->vm)
@@ -277,6 +400,17 @@ dvdnav_status_t dvdnav_reset(dvdnav_t *this) {
 #endif
 
   pthread_mutex_lock(&this->vm_lock);
+
+  if(this->audio) {
+    this->file = NULL;
+    if(!audio_nav_reset(this->audio)) {
+      printerr("Error restarting the DVD-Audio session.");
+      pthread_mutex_unlock(&this->vm_lock);
+      return DVDNAV_STATUS_ERR;
+    }
+    pthread_mutex_unlock(&this->vm_lock);
+    return dvdnav_clear(this);
+  }
 
 #ifdef LOG_DEBUG
   Log3(this, "resetting vm");
@@ -527,6 +661,12 @@ dvdnav_status_t dvdnav_get_next_cache_block(dvdnav_t *this, uint8_t **buf,
       return DVDNAV_STATUS_ERR;
 
   pthread_mutex_lock(&this->vm_lock);
+
+  if(this->audio) {
+    printerr("Playing a DVD-Audio disc is not available.");
+    pthread_mutex_unlock(&this->vm_lock);
+    return DVDNAV_STATUS_ERR;
+  }
 
   if(!this->started) {
     /* Start the VM */
