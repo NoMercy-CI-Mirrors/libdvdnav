@@ -233,4 +233,37 @@ typedef struct {
 #define DVDNAV_WAIT                        13
 
 
+/* DVDNAV_DVDA_SOURCE_CHANGE
+ * the next block comes from a different part of a DVD-Audio disc
+ * it is sent before the first block of the new source and never on a DVD-Video disc
+ * a track that shows stills while it plays crosses between sources over and over
+ * so the flags say what to tear down and what to keep
+ * a defined bit keeps its value for good
+ * bits this version does not define read as zero and must be ignored
+ * more may be added */
+#define DVDNAV_DVDA_SOURCE_CHANGE         14
+
+typedef enum {
+  DVDNAV_DVDA_SOURCE_MENU = 0,  /* the album menu, from AUDIO_TS.VOB */
+  DVDNAV_DVDA_SOURCE_AUDIO,     /* the music, from ATS_XX_N.AOB */
+  DVDNAV_DVDA_SOURCE_STILL,     /* a picture held on screen while music plays, from AUDIO_SV.VOB */
+  DVDNAV_DVDA_SOURCE_VIDEO      /* a video title set the audio zone links to */
+} dvdnav_dvda_source_t;
+
+/* buttons and highlights are live */
+#define DVDNAV_DVDA_INTERACTIVE   0x00000001u
+/* the named stream carries on across the change */
+/* the streams not named are torn down */
+#define DVDNAV_DVDA_KEEP_VIDEO    0x00000002u
+#define DVDNAV_DVDA_KEEP_SPU      0x00000004u
+#define DVDNAV_DVDA_KEEP_AUDIO    0x00000008u
+/* timestamps restart with the new source */
+#define DVDNAV_DVDA_RESET_PTS     0x00000010u
+
+typedef struct {
+  dvdnav_dvda_source_t source;
+  uint32_t             flags;
+} dvdnav_dvda_source_event_t;
+
+
 #endif /* LIBDVDNAV_DVDNAV_EVENTS_H */
