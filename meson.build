@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 project('libdvdnav', 'c',
-    version: '7.0.1',
+    version: '7.1.0',
     meson_version: '>= 0.60.0',
     default_options: ['buildtype=debugoptimized',
                       'c_std=c17',
@@ -24,7 +24,7 @@ if cc.get_argument_syntax() == 'msvc'
 endif
 
 # The version number for the shared library
-dvdnav_soname_version = '4.4.0'
+dvdnav_soname_version = '4.5.0'
 
 dvdnav_version = meson.project_version()
 dvdnav_version_split = dvdnav_version.split('.')

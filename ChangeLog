@@ -1,3 +1,11 @@
+libdvdnav (7.1.0)
+ * open the audio zone of a DVD-Audio or hybrid disc from a path ending in AUDIO_TS
+ * add dvdnav_get_dvda_title_group, dvdnav_get_dvda_text and dvdnav_get_dvda_volume
+ * add dvdnav_get_dvda_simple_chapter_count and dvdnav_get_dvda_simple_chapter
+ * add dvdnav_dvda_parse_realtime_text
+ * add the DVDNAV_DVDA_SOURCE_CHANGE event and the DVDNAV_DVDA_KEEP_SPU flag
+ * fail dvdnav_open on a disc whose manager is not DVD-Video instead of misreading it
+
 libdvdnav (7.0.1)
  * add symbol visibility attributes on OS/2
 
