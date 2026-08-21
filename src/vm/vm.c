@@ -445,6 +445,11 @@ int vm_reset(vm_t *vm, const char *dvdroot,
       Log0(vm, "vm: vm: failed to read VIDEO_TS.IFO");
       return 0;
     }
+    /* vmgi_mat is the same field for the manager of an audio or a recording disc */
+    if(vm->vmgi->ifo_format != IFO_VIDEO) {
+      Log0(vm, "vm: not a DVD-Video disc");
+      return 0;
+    }
     if(!ifoRead_FP_PGC(vm->vmgi)) {
       Log0(vm, "vm: vm: ifoRead_FP_PGC failed");
       return 0;

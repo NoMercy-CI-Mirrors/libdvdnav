@@ -1363,4 +1363,3 @@ dvdnav_status_t dvdnav_jump_to_sector_by_time(dvdnav_t *this,
 exit:
   return result;
 }
-

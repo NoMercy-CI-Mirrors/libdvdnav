@@ -81,7 +81,7 @@ endif
 
 # External dependencies and libraries
 
-dvdread_dependency = dependency('dvdread', version: '>=6.0.0', fallback: 'libdvdread')
+dvdread_dependency = dependency('dvdread', version: '>=7.2.0', fallback: 'libdvdread')
 
 if host_machine.system() in ['windows', 'cygwin', 'android']
     thread_dependency = []
