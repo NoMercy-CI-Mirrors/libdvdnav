@@ -1470,7 +1470,7 @@ int8_t dvdnav_get_number_of_streams(dvdnav_t *this, dvdnav_stream_type_t stream_
   case DVD_SUBTITLE_STREAM:
     for (int i = 0; i < 32; i++)
     {
-      if (this->vm->state.pgc->subp_control[i] & (1<<31))
+      if (this->vm->state.pgc->subp_control[i] & (1u<<31))
         count++;
     }
     break;
@@ -1625,7 +1625,7 @@ dvdnav_status_t dvdnav_set_active_stream(dvdnav_t *this, uint8_t stream_num, dvd
   switch (stream_type) {
   case DVD_SUBTITLE_STREAM:
     if (stream_num >= 32 ||
-        !(this->vm->state.pgc->subp_control[stream_num] & (1 << 31))) {
+        !(this->vm->state.pgc->subp_control[stream_num] & (1u << 31))) {
       printerr("Invalid stream index not allowed");
       pthread_mutex_unlock(&this->vm_lock);
       return DVDNAV_STATUS_ERR;

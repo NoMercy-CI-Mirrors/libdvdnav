@@ -196,7 +196,7 @@ int vm_get_subp_active_stream(vm_t *vm, int mode) {
   /* If no such stream, then select the first one that exists. */
   if(streamN == -1) {
     for(subpN = 0; subpN < 32; subpN++) {
-      if((vm->state).pgc->subp_control[subpN] & (1<<31)) {
+      if((vm->state).pgc->subp_control[subpN] & (1u<<31)) {
         if ((streamN = vm_get_subp_stream(vm, subpN, mode)) >= 0)
           break;
       }
