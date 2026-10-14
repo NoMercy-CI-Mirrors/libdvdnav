@@ -262,41 +262,51 @@ void vm_read_name(vm_t *vm, const char *device) {
 }
 
 int ifoOpenNewVTSI(vm_t *vm, dvd_reader_t *dvd, int vtsN) {
+  ifo_handle_t *vtsi;
+
   if(vm->state.vtsN == vtsN) {
     return 1; /*  We already have it */
   }
 
-  if(vm->vtsi != NULL)
-    ifoClose(vm->vtsi);
-
-  vm->vtsi = ifoOpenVTSI(dvd, vtsN);
-  if(vm->vtsi == NULL) {
+  /* Read the new title set completely before closing the current one:
+   * when this fails, vtsi, vtsN and the pgc pointer into vtsi still
+   * belong together, and the caller can carry on or exit cleanly. */
+  vtsi = ifoOpenVTSI(dvd, vtsN);
+  if(vtsi == NULL) {
     Log0(vm, "ifoOpenVTSI failed");
     return 0;
   }
-  if(!ifoRead_VTS_PTT_SRPT(vm->vtsi)) {
+  if(!ifoRead_VTS_PTT_SRPT(vtsi)) {
     Log0(vm, "ifoRead_VTS_PTT_SRPT failed");
-    return 0;
+    goto fail;
   }
-  if(!ifoRead_PGCIT(vm->vtsi)) {
+  if(!ifoRead_PGCIT(vtsi)) {
     Log0(vm, "ifoRead_PGCIT failed");
-    return 0;
+    goto fail;
   }
-  if(!ifoRead_PGCI_UT(vm->vtsi)) {
+  if(!ifoRead_PGCI_UT(vtsi)) {
     Log0(vm, "ifoRead_PGCI_UT failed");
-    return 0;
+    goto fail;
   }
-  if(!ifoRead_VOBU_ADMAP(vm->vtsi)) {
+  if(!ifoRead_VOBU_ADMAP(vtsi)) {
     Log0(vm, "ifoRead_VOBU_ADMAP vtsi failed");
-    return 0;
+    goto fail;
   }
-  if(!ifoRead_TITLE_VOBU_ADMAP(vm->vtsi)) {
+  if(!ifoRead_TITLE_VOBU_ADMAP(vtsi)) {
     Log0(vm, "ifoRead_TITLE_VOBU_ADMAP vtsi failed");
-    return 0;
+    goto fail;
   }
+
+  if(vm->vtsi != NULL)
+    ifoClose(vm->vtsi);
+  vm->vtsi = vtsi;
   vm->state.vtsN = vtsN;
 
   return 1;
+
+fail:
+  ifoClose(vtsi);
+  return 0;
 }
 
 
@@ -540,6 +550,7 @@ vm_t *vm_new_copy(vm_t *source) {
   return target;
 
 fail:
+  /* not vm_free_vm(): the copy shares vmgi and the reader with source */
   if (target != NULL)
     vm_free_copy(target);
 
@@ -930,9 +941,12 @@ static int process_command(vm_t *vm, link_t link_values) {
           break;
         }
 
+        if (!ifoOpenNewVTSI(vm, vm->dvd, vm->state.rsm_vtsN)) {
+          link_values.command = Exit;
+          break;
+        }
         vm->state.domain = DVD_DOMAIN_VTSTitle;
-        if (!ifoOpenNewVTSI(vm, vm->dvd, vm->state.rsm_vtsN) ||
-            !set_PGCN(vm, vm->state.rsm_pgcN)) {
+        if (!set_PGCN(vm, vm->state.rsm_pgcN)) {
           link_values.command = Exit;
           break;
         }
@@ -1093,8 +1107,10 @@ static int process_command(vm_t *vm, link_t link_values) {
         if (link_values.data1 != vm->state.vtsN) {
           /* the normal case */
           assert(vm->state.domain != DVD_DOMAIN_VTSMenu);
-          if (!ifoOpenNewVTSI(vm, vm->dvd, link_values.data1))  /* Also sets vm->state.vtsN */
-            vm->vtsi = NULL;
+          if (!ifoOpenNewVTSI(vm, vm->dvd, link_values.data1)) {  /* Also sets vm->state.vtsN */
+            link_values.command = Exit;
+            break;
+          }
         } else {
           /* This happens on some discs like "Captain Scarlet & the Mysterons" or
            * the German RC2 of "Anatomie" in VTSM. */

@@ -67,11 +67,12 @@ int set_VTS_TT(vm_t *vm, int vtsN, int vts_ttn) {
 int set_VTS_PTT(vm_t *vm, int vtsN, int vts_ttn, int part) {
   int pgcN, pgN, res;
 
-  (vm->state).domain = DVD_DOMAIN_VTSTitle;
-
+  /* Only once the title set is open: on failure the VM stays where it was. */
   if (vtsN != (vm->state).vtsN)
     if (!ifoOpenNewVTSI(vm, vm->dvd, vtsN))  /* Also sets (vm->state).vtsN */
       return 0;
+
+  (vm->state).domain = DVD_DOMAIN_VTSTitle;
 
   if ((vts_ttn < 1) || (vts_ttn > vm->vtsi->vts_ptt_srpt->nr_of_srpts) ||
       (part < 1) || (part > vm->vtsi->vts_ptt_srpt->title[vts_ttn - 1].nr_of_ptts) ) {
@@ -106,11 +107,12 @@ int set_PROG(vm_t *vm, int tt, int pgcn, int pgn) {
 int set_VTS_PROG(vm_t *vm, int vtsN, int vts_ttn, int pgcn, int pgn) {
   int pgcN, pgN, res, title, part = 0;
 
-  (vm->state).domain = DVD_DOMAIN_VTSTitle;
-
+  /* Only once the title set is open: on failure the VM stays where it was. */
   if (vtsN != (vm->state).vtsN)
     if (!ifoOpenNewVTSI(vm, vm->dvd, vtsN))  /* Also sets (vm->state).vtsN */
       return 0;
+
+  (vm->state).domain = DVD_DOMAIN_VTSTitle;
 
   if ((vts_ttn < 1) || (vts_ttn > vm->vtsi->vts_ptt_srpt->nr_of_srpts)) {
     return 0;
