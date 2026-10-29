@@ -317,8 +317,11 @@ dvdnav_status_t dvdnav_program_play(dvdnav_t *this, int32_t title, int32_t pgcn,
   }
 
   retval = vm_jump_title_program(this->vm, title, pgcn, pgn);
-  if (retval)
+  if (retval) {
+    this->cur_cell_time = 0;
+    this->position_current.still = 0;
     this->vm->hop_channel++;
+  }
   pthread_mutex_unlock(&this->vm_lock);
 
   return retval ? DVDNAV_STATUS_OK : DVDNAV_STATUS_ERR;
@@ -362,8 +365,11 @@ dvdnav_status_t dvdnav_part_play(dvdnav_t *this, int32_t title, int32_t part) {
   }
 
   retval = vm_jump_title_part(this->vm, title, part);
-  if (retval)
+  if (retval) {
+    this->cur_cell_time = 0;
+    this->position_current.still = 0;
     this->vm->hop_channel++;
+  }
   pthread_mutex_unlock(&this->vm_lock);
 
   return retval ? DVDNAV_STATUS_OK : DVDNAV_STATUS_ERR;
