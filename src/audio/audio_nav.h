@@ -61,11 +61,12 @@ typedef struct audio_nav_s {
 
 /* finds one item text and gives it back as the bytes of the disc the caller frees */
 /* charset_name is set to the iconv name of their encoding and is not freed */
-/* level is 1 album and 2 group and 3 track */
+/* level is 1 album and 2 group and 3 track and 4 index and 5 spotlight */
 /* group is 1 to 9 and track counts from 1 inside the group */
+/* sub counts the indexes or the spotlights from 1 inside the track */
 /* item is the application code of the text entry like 0x30 for an album title */
 char *audio_text_get(audio_nav_t *audio, const char *lang, int level, int aott,
-                     int group, int track, int item, const char **charset_name);
+                     int group, int track, int sub, int item, const char **charset_name);
 
 /* frees the cached text data */
 void audio_text_free(audio_nav_t *audio);

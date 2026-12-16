@@ -418,7 +418,9 @@ DVDNAV_API dvdnav_status_t dvdnav_dvda_parse_realtime_text(const uint8_t *block,
 typedef enum {
   DVDNAV_DVDA_TEXT_ALBUM = 1,  /* the whole disc */
   DVDNAV_DVDA_TEXT_GROUP,      /* one title group */
-  DVDNAV_DVDA_TEXT_TRACK       /* one track of a title group */
+  DVDNAV_DVDA_TEXT_TRACK,      /* one track of a title group */
+  DVDNAV_DVDA_TEXT_INDEX,      /* one index of a track */
+  DVDNAV_DVDA_TEXT_SPOTLIGHT   /* one spotlight part of a track */
 } dvdnav_dvda_text_level_t;
 
 /* gives one text of the audio text data manager as the disc wrote it in text
@@ -427,6 +429,7 @@ typedef enum {
  * lang is a two letter language code like en and falls back to the first language on the disc
  * group is the title group from 1 to 9 and track counts from 1 inside that group
  * both are ignored for the album level
+ * sub counts the indexes or the spotlight parts from 1 inside the track and is ignored by the other levels
  * aott is nonzero for the groups of the audio only title table
  * and -1 for the table the title list comes from
  * item is the application code of the text entry
@@ -435,7 +438,7 @@ typedef enum {
  * fails on a DVD-Video handle or when the disc has no such text */
 DVDNAV_API dvdnav_status_t dvdnav_get_dvda_text(dvdnav_t *self, const char *lang,
                                                 dvdnav_dvda_text_level_t level, int aott,
-                                                int group, int track, int item, char **text,
+                                                int group, int track, int sub, int item, char **text,
                                                 const char **charset);
 
 /*

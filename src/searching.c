@@ -1398,7 +1398,7 @@ exit:
 
 dvdnav_status_t dvdnav_get_dvda_text(dvdnav_t *this, const char *lang,
                                      dvdnav_dvda_text_level_t level, int aott,
-                                     int group, int track, int item, char **text,
+                                     int group, int track, int sub, int item, char **text,
                                      const char **charset) {
 
   if(!this || !text || !charset || !this->audio)
@@ -1407,7 +1407,7 @@ dvdnav_status_t dvdnav_get_dvda_text(dvdnav_t *this, const char *lang,
   pthread_mutex_lock(&this->vm_lock);
   if(aott < 0)
     aott = audio_nav_titles_are_aott(this->audio);
-  *text = audio_text_get(this->audio, lang, level, aott, group, track, item, charset);
+  *text = audio_text_get(this->audio, lang, level, aott, group, track, sub, item, charset);
   pthread_mutex_unlock(&this->vm_lock);
   return *text ? DVDNAV_STATUS_OK : DVDNAV_STATUS_ERR;
 }

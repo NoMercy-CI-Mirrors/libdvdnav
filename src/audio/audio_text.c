@@ -51,6 +51,8 @@
 #define TEXT_STRUCTURE_ALBUM 0x01
 #define TEXT_STRUCTURE_GROUP 0x02
 #define TEXT_STRUCTURE_TRACK 0x03
+#define TEXT_STRUCTURE_INDEX 0x04
+#define TEXT_STRUCTURE_SPOTLIGHT 0x05
 
 static unsigned text_be16(const uint8_t *p) {
   return (p[0] << 8) | p[1];
@@ -169,7 +171,7 @@ static char *audio_text_copy(const uint8_t *text, size_t length) {
 }
 
 char *audio_text_get(audio_nav_t *audio, const char *lang, int level, int aott,
-                     int group, int track, int item, const char **charset_name) {
+                     int group, int track, int sub, int item, const char **charset_name) {
   const uint8_t *unit, *dt;
   uint32_t unit_size, dt_size;
   int charset;
@@ -207,7 +209,7 @@ char *audio_text_get(audio_nav_t *audio, const char *lang, int level, int aott,
     return NULL;
 
   i = first;
-  if(level == 3) {
+  if(level >= 3) {
     int seen = 0;
 
     for(i = first + 1; i < count; i++) {
@@ -216,6 +218,21 @@ char *audio_text_get(audio_nav_t *audio, const char *lang, int level, int aott,
       if(code <= TEXT_STRUCTURE_GROUP && code != 0)
         return NULL;
       if(code == TEXT_STRUCTURE_TRACK && ++seen == track)
+        break;
+    }
+    if(i >= count)
+      return NULL;
+  }
+
+  if(level >= 4) {
+    int seen = 0;
+
+    for(i++; i < count; i++) {
+      int code = dt[TEXT_DT_HEAD + i * TEXT_SRP_SIZE];
+
+      if(code != 0 && code <= TEXT_STRUCTURE_TRACK)
+        return NULL;
+      if(code == level && ++seen == sub)
         break;
     }
     if(i >= count)

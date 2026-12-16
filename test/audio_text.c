@@ -67,8 +67,8 @@ static void srp(int index, int code, int start) {
 
 static void setup(void) {
   int dt = 28 + 42;
-  int at = dt + 4 + 8 * 4;
-  int album, group, song1, song2, end;
+  int at = dt + 4 + 12 * 4;
+  int album, group, song1, song2, idx, spot, end;
 
   memset(buf, 0, sizeof(buf));
   memset(&audio, 0, sizeof(audio));
@@ -81,6 +81,10 @@ static void setup(void) {
   at = text(at, "One");
   song2 = at - dt;
   at = text(at, "Sol\xe9");
+  idx = at - dt;
+  at = text(at, "Idx");
+  spot = at - dt;
+  at = text(at, "Spot");
   end = at;
 
   memcpy(buf, "DVDATXTDT-MG", 12);
@@ -95,7 +99,7 @@ static void setup(void) {
   put16(28 + 2, end - 28 - 1);
   put16(28 + 4, 42);
   put16(28 + 6, 54);
-  put16(dt, 8);
+  put16(dt, 12);
 
   srp(0, 0x01, 0);
   srp(1, 0x30, album);
@@ -105,6 +109,10 @@ static void setup(void) {
   srp(5, 0x40, song1);
   srp(6, 0x03, 0);
   srp(7, 0x40, song2);
+  srp(8, 0x04, 0);
+  srp(9, 0x48, idx);
+  srp(10, 0x05, 0);
+  srp(11, 0x48, spot);
 
   audio.text = buf;
   audio.text_size = end;
@@ -156,7 +164,7 @@ static int load(int which) {
   audio.text = NULL;
   audio.text_tried = 0;
   copies = which;
-  found = (t = audio_text_get(&audio, "en", 1, 0, 0, 0, 0x30, &cs)) && !strcmp(t, "Album");
+  found = (t = audio_text_get(&audio, "en", 1, 0, 0, 0, 0, 0x30, &cs)) && !strcmp(t, "Album");
   free(t);
   audio_text_free(&audio);
   return found;
@@ -167,42 +175,52 @@ int main(void) {
   const char *cs = NULL;
 
   setup();
-  check((t = audio_text_get(&audio, "en", 1, 0, 0, 0, 0x30, &cs)) && !strcmp(t, "Album"),
+  check((t = audio_text_get(&audio, "en", 1, 0, 0, 0, 0, 0x30, &cs)) && !strcmp(t, "Album"),
         "the album title is found");
   free(t);
-  check((t = audio_text_get(&audio, "xx", 2, 0, 1, 0, 0x38, &cs)) && !strcmp(t, "Group"),
+  check((t = audio_text_get(&audio, "xx", 2, 0, 1, 0, 0, 0x38, &cs)) && !strcmp(t, "Group"),
         "an unknown language falls back to the first one");
   free(t);
-  check((t = audio_text_get(&audio, "en", 3, 0, 1, 1, 0x40, &cs)) && !strcmp(t, "One"),
+  check((t = audio_text_get(&audio, "en", 3, 0, 1, 1, 0, 0x40, &cs)) && !strcmp(t, "One"),
         "the first track name is found");
   free(t);
-  check((t = audio_text_get(&audio, "en", 3, 0, 1, 2, 0x40, &cs))
+  check((t = audio_text_get(&audio, "en", 3, 0, 1, 2, 0, 0x40, &cs))
         && !strcmp(t, "Sol\xe9") && !strcmp(cs, "ISO-8859-1"),
         "latin 1 comes back as it is with its charset");
   free(t);
-  check((t = audio_text_get(&audio, "en", 2, 0, 1, 0, 0, &cs)) && !strcmp(t, "Group"),
+  check((t = audio_text_get(&audio, "en", 2, 0, 1, 0, 0, 0, &cs)) && !strcmp(t, "Group"),
         "item 0 gives the first text of the group");
   free(t);
-  check(!(t = audio_text_get(&audio, "en", 3, 0, 1, 3, 0x40, &cs)) && !t,
+  check((t = audio_text_get(&audio, "en", 4, 0, 1, 2, 1, 0x48, &cs)) && !strcmp(t, "Idx"),
+        "index text");
+  free(t);
+  check((t = audio_text_get(&audio, "en", 5, 0, 1, 2, 1, 0x48, &cs)) && !strcmp(t, "Spot"),
+        "spotlight text");
+  free(t);
+  check(!(t = audio_text_get(&audio, "en", 4, 0, 1, 1, 1, 0x48, &cs)),
+        "no index under the first track");
+  check(!(t = audio_text_get(&audio, "en", 4, 0, 1, 2, 2, 0x48, &cs)),
+        "no second index");
+  check(!(t = audio_text_get(&audio, "en", 3, 0, 1, 3, 0, 0x40, &cs)) && !t,
         "a track past the last one has no text");
-  check(!(t = audio_text_get(&audio, "en", 1, 0, 0, 0, 0x31, &cs)),
+  check(!(t = audio_text_get(&audio, "en", 1, 0, 0, 0, 0, 0x31, &cs)),
         "an item the album does not carry has no text");
-  check(!(t = audio_text_get(&audio, "en", 2, 0, 2, 0, 0x38, &cs)),
+  check(!(t = audio_text_get(&audio, "en", 2, 0, 2, 0, 0, 0x38, &cs)),
         "a group the disc does not have has no text");
-  check(!(t = audio_text_get(&audio, "en", 2, 1, 1, 0, 0x38, &cs)),
+  check(!(t = audio_text_get(&audio, "en", 2, 1, 1, 0, 0, 0x38, &cs)),
         "an audio only group the disc does not have has no text");
 
   audio.text_size = 40;
-  check(!(t = audio_text_get(&audio, "en", 1, 0, 0, 0, 0x30, &cs)),
+  check(!(t = audio_text_get(&audio, "en", 1, 0, 0, 0, 0, 0x30, &cs)),
         "a truncated table is refused");
 
   setup();
   memcpy(buf + 24, "\xff\xff\xff\xf0", 4);
-  check(!(t = audio_text_get(&audio, "en", 1, 0, 0, 0, 0x30, &cs)),
+  check(!(t = audio_text_get(&audio, "en", 1, 0, 0, 0, 0, 0x30, &cs)),
         "a language unit that starts past the table is refused");
 
   audio.text = NULL;
-  check(!(t = audio_text_get(&audio, "en", 1, 0, 0, 0, 0x30, &cs)),
+  check(!(t = audio_text_get(&audio, "en", 1, 0, 0, 0, 0, 0x30, &cs)),
         "a disc with no text data has no text");
 
   check(load(1), "the text is read from the manager file");
