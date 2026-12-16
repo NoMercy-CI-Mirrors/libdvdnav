@@ -429,7 +429,7 @@ typedef enum {
  * both are ignored for the album level
  * aott is nonzero for the groups of the audio only title table
  * and -1 for the table the title list comes from
- * item is the application code of Annex A
+ * item is the application code of the text entry
  * like 0x30 for the album title, 0x40 for a song name and 0x7C for the leading musician
  * item 0 gives the first text of the entry whatever its code
  * fails on a DVD-Video handle or when the disc has no such text */

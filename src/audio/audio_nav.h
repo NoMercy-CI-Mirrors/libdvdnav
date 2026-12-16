@@ -63,7 +63,7 @@ typedef struct audio_nav_s {
 /* charset_name is set to the iconv name of their encoding and is not freed */
 /* level is 1 album and 2 group and 3 track */
 /* group is 1 to 9 and track counts from 1 inside the group */
-/* item is the application code from Annex A like 0x30 for an album title */
+/* item is the application code of the text entry like 0x30 for an album title */
 char *audio_text_get(audio_nav_t *audio, const char *lang, int level, int aott,
                      int group, int track, int item, const char **charset_name);
 
