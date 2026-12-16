@@ -43,6 +43,12 @@
 #include "getset.h"
 /* Set functions */
 
+pgci_ut_t *ifo_menu_pgci_ut(const ifo_handle_t *ifo) {
+  if(!ifo)
+    return NULL;
+  return ifo->ifo_format == IFO_AUDIO ? ifo->amgm_pgci_ut : ifo->pgci_ut;
+}
+
 int set_TT(vm_t *vm, int tt) {
   return set_PTT(vm, tt, 1);
 }
@@ -313,28 +319,28 @@ int get_PGCN(vm_t *vm) {
 const pgcit_t* get_MENU_PGCIT(vm_t *vm, ifo_handle_t *h, uint16_t lang) {
   int i;
 
-  if(h == NULL || h->pgci_ut == NULL) {
+  if(h == NULL || ifo_menu_pgci_ut(h) == NULL) {
     Log0(vm, "*** pgci_ut handle is NULL ***");
     return NULL; /*  error? */
   }
 
   i = 0;
-  while(i < h->pgci_ut->nr_of_lus
-        && h->pgci_ut->lu[i].lang_code != lang)
+  while(i < ifo_menu_pgci_ut(h)->nr_of_lus
+        && ifo_menu_pgci_ut(h)->lu[i].lang_code != lang)
     i++;
-  if(i == h->pgci_ut->nr_of_lus) {
+  if(i == ifo_menu_pgci_ut(h)->nr_of_lus) {
     Log1(vm, "Language '%c%c' not found, using '%c%c' instead",
             (char)(lang >> 8), (char)(lang & 0xff),
-             (char)(h->pgci_ut->lu[0].lang_code >> 8),
-            (char)(h->pgci_ut->lu[0].lang_code & 0xff));
-    char *buffer = malloc(3 * h->pgci_ut->nr_of_lus + 1);
+             (char)(ifo_menu_pgci_ut(h)->lu[0].lang_code >> 8),
+            (char)(ifo_menu_pgci_ut(h)->lu[0].lang_code & 0xff));
+    char *buffer = malloc(3 * ifo_menu_pgci_ut(h)->nr_of_lus + 1);
     if(buffer)
     {
-        buffer[3 * h->pgci_ut->nr_of_lus] = 0;
-        for(i = 0; i < h->pgci_ut->nr_of_lus; i++) {
+        buffer[3 * ifo_menu_pgci_ut(h)->nr_of_lus] = 0;
+        for(i = 0; i < ifo_menu_pgci_ut(h)->nr_of_lus; i++) {
         sprintf(&buffer[3*i], "%c%c ",
-                 (char)(h->pgci_ut->lu[i].lang_code >> 8),
-                (char)(h->pgci_ut->lu[i].lang_code & 0xff));
+                 (char)(ifo_menu_pgci_ut(h)->lu[i].lang_code >> 8),
+                (char)(ifo_menu_pgci_ut(h)->lu[i].lang_code & 0xff));
         }
         Log2(vm, "Menu Languages available: %s", buffer);
         free(buffer);
@@ -342,7 +348,7 @@ const pgcit_t* get_MENU_PGCIT(vm_t *vm, ifo_handle_t *h, uint16_t lang) {
     i = 0; /*  error? */
   }
 
-  return h->pgci_ut->lu[i].pgcit;
+  return ifo_menu_pgci_ut(h)->lu[i].pgcit;
 }
 
 /* Uses state to decide what to return */

@@ -26,6 +26,9 @@
  *         returns success/failure.
  */
 
+/* the menu language table of a manager, which an audio manager keeps under another name */
+pgci_ut_t *ifo_menu_pgci_ut(const ifo_handle_t *ifo);
+
 /* Set */
 int  set_TT(vm_t *vm, int tt);
 int  set_PTT(vm_t *vm, int tt, int ptt);

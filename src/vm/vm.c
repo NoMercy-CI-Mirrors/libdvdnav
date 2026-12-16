@@ -719,7 +719,7 @@ int vm_jump_menu(vm_t *vm, DVDMenuID_t menuid) {
     switch(menuid) {
     case DVD_MENU_Title:
     case DVD_MENU_Escape:
-      if(vm->vmgi == NULL || vm->vmgi->pgci_ut == NULL)
+      if(vm->vmgi == NULL || ifo_menu_pgci_ut(vm->vmgi) == NULL)
         return 0;
       vm->state.domain = DVD_DOMAIN_VMGM;
       break;
@@ -728,7 +728,7 @@ int vm_jump_menu(vm_t *vm, DVDMenuID_t menuid) {
     case DVD_MENU_Audio:
     case DVD_MENU_Angle:
     case DVD_MENU_Part:
-      if(vm->vtsi == NULL || vm->vtsi->pgci_ut == NULL)
+      if(vm->vtsi == NULL || ifo_menu_pgci_ut(vm->vtsi) == NULL)
         return 0;
       vm->state.domain = DVD_DOMAIN_VTSMenu;
       break;
@@ -1032,7 +1032,7 @@ static int process_command(vm_t *vm, link_t link_values) {
       /* Allowed from anywhere except the VTS Title domain */
       /* Stop SPRM9 Timer and any GPRM counters */
       assert(vm->state.domain != DVD_DOMAIN_VTSTitle); /* ?? */
-      if(vm->vmgi == NULL || vm->vmgi->pgci_ut == NULL) {
+      if(vm->vmgi == NULL || ifo_menu_pgci_ut(vm->vmgi) == NULL) {
         link_values.command = Exit;
         break;
       }
@@ -1062,7 +1062,7 @@ static int process_command(vm_t *vm, link_t link_values) {
            * the German RC2 of "Anatomie" in VTSM. */
         }
 
-        if(vm->vtsi == NULL || vm->vtsi->pgci_ut == NULL) {
+        if(vm->vtsi == NULL || ifo_menu_pgci_ut(vm->vtsi) == NULL) {
           link_values.command = Exit;
           break;
         }
@@ -1087,7 +1087,7 @@ static int process_command(vm_t *vm, link_t link_values) {
       /* set_PGCN:data1 */
       /* Stop SPRM9 Timer and any GPRM counters */
       assert(vm->state.domain != DVD_DOMAIN_VTSTitle); /* ?? */
-      if(vm->vmgi == NULL || vm->vmgi->pgci_ut == NULL) {
+      if(vm->vmgi == NULL || ifo_menu_pgci_ut(vm->vmgi) == NULL) {
         link_values.command = Exit;
         break;
       }
@@ -1111,7 +1111,7 @@ static int process_command(vm_t *vm, link_t link_values) {
       /* set_RSMinfo:data2 */
       assert(vm->state.domain == DVD_DOMAIN_VTSTitle); /* ?? */
       /* Must be called before domain is changed */
-      if(vm->vmgi == NULL || vm->vmgi->pgci_ut == NULL) {
+      if(vm->vmgi == NULL || ifo_menu_pgci_ut(vm->vmgi) == NULL) {
         link_values.command = Exit;
         break;
       }
@@ -1127,7 +1127,7 @@ static int process_command(vm_t *vm, link_t link_values) {
       /* set_RSMinfo:data2 */
       assert(vm->state.domain == DVD_DOMAIN_VTSTitle); /* ?? */
       /* Must be called before domain is changed */
-      if(vm->vtsi == NULL || vm->vtsi->pgci_ut == NULL) {
+      if(vm->vtsi == NULL || ifo_menu_pgci_ut(vm->vtsi) == NULL) {
         link_values.command = Exit;
         break;
       }
@@ -1143,7 +1143,7 @@ static int process_command(vm_t *vm, link_t link_values) {
       /* set_RSMinfo:data2 */
       assert(vm->state.domain == DVD_DOMAIN_VTSTitle); /* ?? */
       /* Must be called before domain is changed */
-      if(vm->vmgi == NULL || vm->vmgi->pgci_ut == NULL) {
+      if(vm->vmgi == NULL || ifo_menu_pgci_ut(vm->vmgi) == NULL) {
         link_values.command = Exit;
         break;
       }
