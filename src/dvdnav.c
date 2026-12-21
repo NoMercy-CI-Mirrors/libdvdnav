@@ -696,7 +696,8 @@ int64_t dvdnav_get_current_time(dvdnav_t *this) {
   if(! state->pgc)
     return 0;
 
-  for(i=0; i<state->cellN-1; i++) {
+  for(i=0; i<state->cellN-1 && i<state->pgc->nr_of_cells &&
+           state->pgc->cell_playback; i++) {
     if(!
         (state->pgc->cell_playback[i].block_type == BLOCK_TYPE_ANGLE_BLOCK &&
          state->pgc->cell_playback[i].block_mode != BLOCK_MODE_FIRST_CELL)
