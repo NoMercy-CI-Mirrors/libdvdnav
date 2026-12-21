@@ -54,7 +54,8 @@ int set_TT(vm_t *vm, int tt) {
 }
 
 int set_PTT(vm_t *vm, int tt, int ptt) {
-  assert(tt <= vm->vmgi->tt_srpt->nr_of_srpts);
+  if (tt < 1 || tt > vm->vmgi->tt_srpt->nr_of_srpts)
+    return 0;
   return set_VTS_PTT(vm, vm->vmgi->tt_srpt->title[tt - 1].title_set_nr,
                      vm->vmgi->tt_srpt->title[tt - 1].vts_ttn, ptt);
 }
@@ -96,7 +97,8 @@ int set_VTS_PTT(vm_t *vm, int vtsN, int vts_ttn, int part) {
 }
 
 int set_PROG(vm_t *vm, int tt, int pgcn, int pgn) {
-  assert(tt <= vm->vmgi->tt_srpt->nr_of_srpts);
+  if (tt < 1 || tt > vm->vmgi->tt_srpt->nr_of_srpts)
+    return 0;
   return set_VTS_PROG(vm, vm->vmgi->tt_srpt->title[tt - 1].title_set_nr,
                      vm->vmgi->tt_srpt->title[tt - 1].vts_ttn, pgcn, pgn);
 }
@@ -119,7 +121,8 @@ int set_VTS_PROG(vm_t *vm, int vtsN, int vts_ttn, int pgcn, int pgn) {
 
   (vm->state).TT_PGCN_REG = pgcN;
   (vm->state).TTN_REG     = get_TT(vm, vtsN, vts_ttn);
-  assert( (vm->state.TTN_REG) != 0 );
+  if( (vm->state.TTN_REG) == 0 )
+    return 0;
   (vm->state).VTS_TTN_REG = vts_ttn;
   (vm->state).vtsN        = vtsN;  /* Not sure about this one. We can get to it easily from TTN_REG */
   /* Any other registers? */
@@ -160,6 +163,11 @@ int set_PGCN(vm_t *vm, int pgcN) {
 #ifdef TRACE
     Log3(vm, "** No such pgcN = %d", pgcN);
 #endif
+    return 0;
+  }
+
+  if (pgcit->pgci_srp[pgcN - 1].pgc == NULL) {
+    Log1(vm, "pgcN = %d has no valid PGC", pgcN);
     return 0;
   }
 
@@ -322,6 +330,11 @@ const pgcit_t* get_MENU_PGCIT(vm_t *vm, ifo_handle_t *h, uint16_t lang) {
   if(h == NULL || ifo_menu_pgci_ut(h) == NULL) {
     Log0(vm, "*** pgci_ut handle is NULL ***");
     return NULL; /*  error? */
+  }
+
+  if(ifo_menu_pgci_ut(h)->nr_of_lus == 0 || ifo_menu_pgci_ut(h)->lu == NULL) {
+    Log0(vm, "*** pgci_ut has no language units ***");
+    return NULL;
   }
 
   i = 0;
