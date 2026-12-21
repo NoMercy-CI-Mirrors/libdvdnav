@@ -962,32 +962,44 @@ dvdnav_status_t dvdnav_get_next_cache_block(dvdnav_t *this, uint8_t **buf,
 
     cell_event->cellN = state->cellN;
     cell_event->pgN   = state->pgN;
-    cell_event->cell_length =
-        (state->pgc->cell_playback[state->cellN - 1].last_sector + 1);
-
+    cell_event->cell_length = 0;
     cell_event->pg_length = 0;
-    /* Find start cell of program. */
-    first_cell_nr = state->pgc->program_map[state->pgN-1];
-    /* Find end cell of program */
-    if(state->pgN < state->pgc->nr_of_programs)
-      last_cell_nr = state->pgc->program_map[state->pgN] - 1;
-    else
-      last_cell_nr = state->pgc->nr_of_cells;
-    for (i = first_cell_nr; i <= last_cell_nr; i++)
-      cell_event->pg_length +=
-        (state->pgc->cell_playback[i - 1].last_sector + 1);
-
+    cell_event->cell_start = 0;
+    cell_event->pg_start = 0;
     cell_event->pgc_length = dvdnav_convert_time(&state->pgc->playback_time);
 
-    cell_event->cell_start = 0;
-    for (i = 1; i < state->cellN; i++)
-      cell_event->cell_start +=
-          (state->pgc->cell_playback[i - 1].last_sector + 1);
+    if (state->pgc->cell_playback != NULL &&
+        state->cellN >= 1 && state->cellN <= state->pgc->nr_of_cells) {
+      cell_event->cell_length =
+          (state->pgc->cell_playback[state->cellN - 1].last_sector + 1);
 
-    cell_event->pg_start = 0;
-    for (i = 1; i < state->pgc->program_map[state->pgN-1]; i++)
-      cell_event->pg_start +=
-        (state->pgc->cell_playback[i - 1].last_sector + 1);
+      for (i = 1; i < state->cellN; i++)
+        cell_event->cell_start +=
+            (state->pgc->cell_playback[i - 1].last_sector + 1);
+
+      if (state->pgc->program_map != NULL &&
+          state->pgN >= 1 && state->pgN <= state->pgc->nr_of_programs) {
+        /* Find start cell of program. */
+        first_cell_nr = state->pgc->program_map[state->pgN-1];
+        /* Find end cell of program */
+        if(state->pgN < state->pgc->nr_of_programs)
+          last_cell_nr = state->pgc->program_map[state->pgN] - 1;
+        else
+          last_cell_nr = state->pgc->nr_of_cells;
+        if (first_cell_nr < 1)
+          first_cell_nr = 1;
+        if (last_cell_nr > state->pgc->nr_of_cells)
+          last_cell_nr = state->pgc->nr_of_cells;
+        for (i = first_cell_nr; i <= last_cell_nr; i++)
+          cell_event->pg_length +=
+            (state->pgc->cell_playback[i - 1].last_sector + 1);
+
+        for (i = 1; i < state->pgc->program_map[state->pgN-1] &&
+                    i <= state->pgc->nr_of_cells; i++)
+          cell_event->pg_start +=
+            (state->pgc->cell_playback[i - 1].last_sector + 1);
+      }
+    }
 
     this->position_current.cell         = this->position_next.cell;
     this->position_current.cell_restart = this->position_next.cell_restart;
