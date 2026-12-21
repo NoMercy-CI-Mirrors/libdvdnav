@@ -171,7 +171,10 @@ link_t play_PG(vm_t *vm) {
   Log3(vm, "play_PG: (vm->state).pgN (%i)", (vm->state).pgN);
 #endif
 
-  assert((vm->state).pgN > 0);
+  if((vm->state).pgN < 1) {
+    link_t link_values = { LinkNoLink, 0, 0, 0 };
+    return link_values;
+  }
   if((vm->state).pgN > (vm->state).pgc->nr_of_programs) {
 #ifdef TRACE
     Log3(vm, "play_PG: (vm->state).pgN (%i) > pgc->nr_of_programs (%i)",
@@ -182,6 +185,10 @@ link_t play_PG(vm_t *vm) {
       link_t link_values = { LinkNoLink, 0, 0, 0 };
       return link_values;
     }
+    return play_PGC_post(vm);
+  }
+
+  if ((vm->state).pgc->program_map == NULL) {
     return play_PGC_post(vm);
   }
 
@@ -197,7 +204,10 @@ link_t play_Cell(vm_t *vm) {
   Log3(vm, "play_Cell: (vm->state).cellN (%i)", (vm->state).cellN);
 #endif
 
-  assert((vm->state).cellN > 0);
+  if((vm->state).cellN < 1) {
+    link_t link_values = { LinkNoLink, 0, 0, 0 };
+    return link_values;
+  }
   if((vm->state).cellN > (vm->state).pgc->nr_of_cells) {
 #ifdef TRACE
     Log3(vm, "(vm->state).cellN (%i) > pgc->nr_of_cells (%i)",
@@ -219,12 +229,11 @@ link_t play_Cell(vm_t *vm) {
   /* Multi angle/Interleaved */
   switch((vm->state).pgc->cell_playback[(vm->state).cellN - 1].block_mode) {
   case 0: /*  Normal */
-    assert((vm->state).pgc->cell_playback[(vm->state).cellN - 1].block_type == 0);
     break;
   case 1: /*  The first cell in the block */
     switch((vm->state).pgc->cell_playback[(vm->state).cellN - 1].block_type) {
     case 0: /*  Not part of a block */
-      assert(0);
+      Log1(vm, "Invalid? Cell block_mode (1) with block_type (0)");
       break;
     case 1: /*  Angle block */
       /* Loop and check each cell instead? So we don't get outside the block? */
@@ -248,7 +257,6 @@ link_t play_Cell(vm_t *vm) {
       Log1(vm, "Invalid? Cell block_mode (%d), block_type (%d)",
               (vm->state).pgc->cell_playback[(vm->state).cellN - 1].block_mode,
               (vm->state).pgc->cell_playback[(vm->state).cellN - 1].block_type);
-      assert(0);
     }
     break;
   case 2: /*  Cell in the block */
@@ -261,7 +269,6 @@ link_t play_Cell(vm_t *vm) {
   /* Updates (vm->state).pgN and PTTN_REG */
   if(!set_PGN(vm)) {
     /* Should not happen */
-    assert(0);
     return play_PGC_post(vm);
   }
   (vm->state).cell_restart++;
@@ -316,7 +323,6 @@ link_t play_Cell_post(vm_t *vm) {
   /* Multi angle/Interleaved */
   switch((vm->state).pgc->cell_playback[(vm->state).cellN - 1].block_mode) {
   case 0: /*  Normal */
-    assert((vm->state).pgc->cell_playback[(vm->state).cellN - 1].block_type == 0);
     (vm->state).cellN++;
     break;
   case 1: /*  The first cell in the block */
@@ -325,7 +331,8 @@ link_t play_Cell_post(vm_t *vm) {
   default:
     switch((vm->state).pgc->cell_playback[(vm->state).cellN - 1].block_type) {
     case 0: /*  Not part of a block */
-      assert(0);
+      Log1(vm, "Invalid? Cell is in a block but block_type is 0");
+      (vm->state).cellN++;
       break;
     case 1: /*  Angle block */
       /* Skip the 'other' angles */
@@ -341,7 +348,7 @@ link_t play_Cell_post(vm_t *vm) {
       Log1(vm, "Invalid? Cell block_mode (%d), block_type (%d)",
               (vm->state).pgc->cell_playback[(vm->state).cellN - 1].block_mode,
               (vm->state).pgc->cell_playback[(vm->state).cellN - 1].block_type);
-      assert(0);
+      (vm->state).cellN++;
     }
     break;
   }

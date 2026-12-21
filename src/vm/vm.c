@@ -813,7 +813,10 @@ static int process_command(vm_t *vm, link_t link_values) {
       /* BUTTON number:data1 */
       if(link_values.data1 != 0)
         vm->state.HL_BTNN_REG = link_values.data1 << 10;
-      assert(vm->state.cellN > 1);
+      if(vm->state.cellN <= 1) {
+        link_values.command = Exit;
+        break;
+      }
       vm->state.cellN -= 1;
       link_values = play_Cell(vm);
       break;
@@ -840,7 +843,10 @@ static int process_command(vm_t *vm, link_t link_values) {
       /* BUTTON number:data1 */
       if(link_values.data1 != 0)
         vm->state.HL_BTNN_REG = link_values.data1 << 10;
-      assert(vm->state.pgN > 1);
+      if(vm->state.pgN <= 1) {
+        link_values.command = Exit;
+        break;
+      }
       vm->state.pgN -= 1;
       link_values = play_PG(vm);
       break;
@@ -906,9 +912,11 @@ static int process_command(vm_t *vm, link_t link_values) {
         }
 
         vm->state.domain = DVD_DOMAIN_VTSTitle;
-        if (!ifoOpenNewVTSI(vm, vm->dvd, vm->state.rsm_vtsN))
-          assert(0);
-        set_PGCN(vm, vm->state.rsm_pgcN);
+        if (!ifoOpenNewVTSI(vm, vm->dvd, vm->state.rsm_vtsN) ||
+            !set_PGCN(vm, vm->state.rsm_pgcN)) {
+          link_values.command = Exit;
+          break;
+        }
 
         /* These should never be set in SystemSpace and/or MenuSpace */
         /* vm->state.TTN_REG = rsm_tt; ?? */
@@ -922,7 +930,6 @@ static int process_command(vm_t *vm, link_t link_values) {
           vm->state.HL_BTNN_REG = link_values.data1 << 10;
 
         if(vm->state.rsm_cellN == 0) {
-          assert(vm->state.cellN); /*  Checking if this ever happens */
           vm->state.pgN = 1;
           link_values = play_PG(vm);
         } else {
@@ -933,7 +940,6 @@ static int process_command(vm_t *vm, link_t link_values) {
           link_values.data2 = vm->state.rsm_blockN >> 16;
           if(!set_PGN(vm)) {
             /* Were at the end of the PGC, should not happen for a RSM */
-            assert(0);
             link_values.command = LinkTailPGC;
             link_values.data1 = 0;  /* No button */
           }
@@ -942,8 +948,10 @@ static int process_command(vm_t *vm, link_t link_values) {
 
     case LinkPGCN:
       /* Link to Program Chain Number:data1 */
-      if(!set_PGCN(vm, link_values.data1))
-        assert(0);
+      if(!set_PGCN(vm, link_values.data1)) {
+        link_values.command = Exit;
+        break;
+      }
       link_values = play_PGC(vm);
       break;
 
@@ -1029,8 +1037,10 @@ static int process_command(vm_t *vm, link_t link_values) {
       /* or the Video Manager domain (VMG) */
       /* Stop SPRM9 Timer and any GPRM counters */
       assert(vm->state.domain == DVD_DOMAIN_VMGM || vm->state.domain == DVD_DOMAIN_VTSMenu); /* ?? */
-      if (!set_FP_PGC(vm))
-        assert(0);
+      if (!set_FP_PGC(vm)) {
+        link_values.command = Exit;
+        break;
+      }
       link_values = play_PGC(vm);
       break;
 
@@ -1044,8 +1054,10 @@ static int process_command(vm_t *vm, link_t link_values) {
         break;
       }
       vm->state.domain = DVD_DOMAIN_VMGM;
-      if(!set_MENU(vm, link_values.data1))
-        assert(0);
+      if(!set_MENU(vm, link_values.data1)) {
+        link_values.command = Exit;
+        break;
+      }
       link_values = play_PGC(vm);
       break;
 
@@ -1085,8 +1097,10 @@ static int process_command(vm_t *vm, link_t link_values) {
       /* TTN_REG (SPRM4), VTS_TTN_REG (SPRM5), TT_PGCN_REG (SPRM6) are linked, */
       /* so if one changes, the others must change to match it. */
       vm->state.TTN_REG     = get_TT(vm, vm->state.vtsN, vm->state.VTS_TTN_REG);
-      if(!set_MENU(vm, link_values.data3))
-        assert(0);
+      if(!set_MENU(vm, link_values.data3)) {
+        link_values.command = Exit;
+        break;
+      }
       link_values = play_PGC(vm);
       break;
 
@@ -1099,8 +1113,10 @@ static int process_command(vm_t *vm, link_t link_values) {
         break;
       }
       vm->state.domain = DVD_DOMAIN_VMGM;
-      if(!set_PGCN(vm, link_values.data1))
-        assert(0);
+      if(!set_PGCN(vm, link_values.data1)) {
+        link_values.command = Exit;
+        break;
+      }
       link_values = play_PGC(vm);
       break;
 
@@ -1124,8 +1140,10 @@ static int process_command(vm_t *vm, link_t link_values) {
       }
       set_RSMinfo(vm, link_values.data2, /* We dont have block info */ 0);
       vm->state.domain = DVD_DOMAIN_VMGM;
-      if(!set_MENU(vm, link_values.data1))
-        assert(0);
+      if(!set_MENU(vm, link_values.data1)) {
+        link_values.command = Exit;
+        break;
+      }
       link_values = play_PGC(vm);
       break;
 
@@ -1140,8 +1158,10 @@ static int process_command(vm_t *vm, link_t link_values) {
       }
       set_RSMinfo(vm, link_values.data2, /* We dont have block info */ 0);
       vm->state.domain = DVD_DOMAIN_VTSMenu;
-      if(!set_MENU(vm, link_values.data1))
-        assert(0);
+      if(!set_MENU(vm, link_values.data1)) {
+        link_values.command = Exit;
+        break;
+      }
       link_values = play_PGC(vm);
       break;
 
@@ -1156,8 +1176,10 @@ static int process_command(vm_t *vm, link_t link_values) {
       }
       set_RSMinfo(vm, link_values.data2, /* We dont have block info */ 0);
       vm->state.domain = DVD_DOMAIN_VMGM;
-      if(!set_PGCN(vm, link_values.data1))
-        assert(0);
+      if(!set_PGCN(vm, link_values.data1)) {
+        link_values.command = Exit;
+        break;
+      }
       link_values = play_PGC(vm);
       break;
 
