@@ -844,8 +844,9 @@ uint32_t dvdnav_describe_title_chapters(dvdnav_t *this, int32_t title, uint64_t 
       printerr("Number of cells cannot be 0");
       continue;
     }
-    if ((cellnr = pgc->program_map[ptt[i].pgn-1]) == 0) {
-      printerr("Cell new row cannot be 0");
+    if ((cellnr = pgc->program_map[ptt[i].pgn-1]) == 0 ||
+        cellnr > pgc->nr_of_cells) {
+      printerr("Cell number out of bounds");
       continue;
     }
     if (pgc->cell_playback == NULL) {
@@ -868,7 +869,7 @@ uint32_t dvdnav_describe_title_chapters(dvdnav_t *this, int32_t title, uint64_t 
         length = tmp[i];
       }
       cellnr++;
-    } while(cellnr < endcellnr);
+    } while(cellnr < endcellnr && cellnr <= pgc->nr_of_cells);
   }
   *duration = length;
   vm_ifo_close(ifo);
