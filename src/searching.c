@@ -789,6 +789,11 @@ uint32_t dvdnav_describe_title_chapters(dvdnav_t *this, int32_t title, uint64_t 
       parts = ifo->vts_ptt_srpt->title[ptitle->vts_ttn-1].nr_of_ptts;
   }
 
+  if(parts == 0) {
+      printerr("Title has no parts.");
+      goto fail;
+  }
+
   tmp = calloc(1, sizeof(uint64_t)*parts);
   if(!tmp)
     goto fail;
