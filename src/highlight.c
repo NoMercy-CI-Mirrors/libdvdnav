@@ -38,6 +38,12 @@
 #include "dvdnav_internal.h"
 #include "audio/audio_nav.h"
 
+static int32_t button_count(const pci_t *pci) {
+  int32_t n = pci->hli.hl_gi.btn_ns;
+  int32_t max = (int32_t)(sizeof(pci->hli.btnit) / sizeof(pci->hli.btnit[0]));
+  return n < max ? n : max;
+}
+
 /*
 #define BUTTON_TESTING
 */
@@ -268,7 +274,7 @@ static const btni_t *get_current_button(dvdnav_t *this, pci_t *pci) {
   nav_print_PCI(pci);
 #endif
 
-  if((button <= 0) || (button > pci->hli.hl_gi.btn_ns)) {
+  if((button <= 0) || (button > button_count(pci))) {
     printerr("Button does not exist.");
     return NULL;
   }
@@ -337,7 +343,7 @@ dvdnav_status_t dvdnav_get_highlight_area(pci_t *nav_pci , int32_t button, int32
 
   if(!nav_pci->hli.hl_gi.hli_ss)
     return DVDNAV_STATUS_ERR;
-  if((button <= 0) || (button > nav_pci->hli.hl_gi.btn_ns))
+  if((button <= 0) || (button > button_count(nav_pci)))
     return DVDNAV_STATUS_ERR;
 
 
@@ -398,7 +404,7 @@ dvdnav_status_t dvdnav_button_activate(dvdnav_t *this, pci_t *pci) {
 
   button = this->vm->state.HL_BTNN_REG >> 10;
 
-  if((button <= 0) || (button > pci->hli.hl_gi.btn_ns)) {
+  if((button <= 0) || (button > button_count(pci))) {
     /* Special code to handle still menus with no buttons.
      * The navigation is expected to report to the application that a STILL is
      * underway. In turn, the application is supposed to report to the user
@@ -492,7 +498,7 @@ static dvdnav_status_t button_select(dvdnav_t *this, pci_t *pci, int32_t button)
   fprintf(MSG_OUT, "libdvdnav: Button select %i\n", button);
 #endif
 
-  if((button <= 0) || (button > pci->hli.hl_gi.btn_ns)) {
+  if((button <= 0) || (button > button_count(pci))) {
     printerr("Button does not exist.");
     return DVDNAV_STATUS_ERR;
   }
@@ -548,7 +554,7 @@ dvdnav_status_t dvdnav_mouse_select(dvdnav_t *this, pci_t *pci, int32_t x, int32
   dist = 0x08000000; /* >> than  (720*720)+(567*567); */
 
   /* Loop through all buttons */
-  for(button = 1; button <= pci->hli.hl_gi.btn_ns; button++) {
+  for(button = 1; button <= button_count(pci); button++) {
     const btni_t *button_ptr = &(pci->hli.btnit[button-1]);
 
     if((x >= button_ptr->x_start) && (x <= button_ptr->x_end) &&
