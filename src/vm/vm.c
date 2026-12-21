@@ -569,9 +569,16 @@ void vm_position_get(vm_t *vm, vm_position_t *position) {
   position->hop_channel = vm->hop_channel; /* Increases by one on each hop */
   position->cell = vm->state.cellN;
   position->cell_restart = vm->state.cell_restart;
+  position->cell_start = 0;
+  position->still = 0;
+  position->block = vm->state.blockN;
+
+  if(!vm->state.pgc || !vm->state.pgc->cell_playback ||
+     vm->state.cellN < 1 || vm->state.cellN > vm->state.pgc->nr_of_cells)
+    return;
+
   position->cell_start = vm->state.pgc->cell_playback[vm->state.cellN - 1].first_sector;
   position->still = vm->state.pgc->cell_playback[vm->state.cellN - 1].still_time;
-  position->block = vm->state.blockN;
 
   /* handle PGC stills at PGC end */
   if (vm->state.cellN == vm->state.pgc->nr_of_cells)
