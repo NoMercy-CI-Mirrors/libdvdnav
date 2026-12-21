@@ -347,7 +347,10 @@ int vm_start(vm_t *vm) {
     vm->stopped = 0;
   }
   /* Set pgc to FP (First Play) pgc */
-  set_FP_PGC(vm);
+  if (!set_FP_PGC(vm)) {
+    vm->stopped = 1;
+    return 0;
+  }
   process_command(vm, play_PGC(vm));
   return !vm->stopped;
 }
@@ -1132,7 +1135,10 @@ static int process_command(vm_t *vm, link_t link_values) {
       assert(vm->state.domain == DVD_DOMAIN_VTSTitle); /* ?? */
       /* Must be called before domain is changed */
       set_RSMinfo(vm, link_values.data1, /* We dont have block info */ 0);
-      set_FP_PGC(vm);
+      if (!set_FP_PGC(vm)) {
+        link_values.command = Exit;
+        break;
+      }
       link_values = play_PGC(vm);
       break;
 

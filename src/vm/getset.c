@@ -134,12 +134,29 @@ int set_VTS_PROG(vm_t *vm, int vtsN, int vts_ttn, int pgcn, int pgn) {
   return res;
 }
 
+static int pgc_program_map_valid(const pgc_t *pgc) {
+  int i;
+
+  if (pgc->program_map == NULL)
+    return 1;
+
+  for (i = 0; i < pgc->nr_of_programs; i++) {
+    if (pgc->program_map[i] < 1 || pgc->program_map[i] > pgc->nr_of_cells)
+      return 0;
+  }
+  return 1;
+}
+
 int set_FP_PGC(vm_t *vm) {
   if (!vm || !vm->vmgi)
       return 1;
   (vm->state).domain = DVD_DOMAIN_FirstPlay;
   if (!vm->vmgi->first_play_pgc) {
     return set_PGCN(vm, 1);
+  }
+  if (!pgc_program_map_valid(vm->vmgi->first_play_pgc)) {
+    Log1(vm, "First play PGC has a program_map outside of its cells");
+    return 0;
   }
   (vm->state).pgc = vm->vmgi->first_play_pgc;
   (vm->state).pgcN = vm->vmgi->vmgi_mat->first_play_pgc;
@@ -168,6 +185,11 @@ int set_PGCN(vm_t *vm, int pgcN) {
 
   if (pgcit->pgci_srp[pgcN - 1].pgc == NULL) {
     Log1(vm, "pgcN = %d has no valid PGC", pgcN);
+    return 0;
+  }
+
+  if (!pgc_program_map_valid(pgcit->pgci_srp[pgcN - 1].pgc)) {
+    Log1(vm, "pgcN = %d has a program_map outside of its cells", pgcN);
     return 0;
   }
 
