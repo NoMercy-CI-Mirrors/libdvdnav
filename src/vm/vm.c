@@ -538,7 +538,7 @@ vm_t *vm_new_copy(vm_t *source) {
 
 fail:
   if (target != NULL)
-    vm_free_vm(target);
+    vm_free_copy(target);
 
   return NULL;
 }
