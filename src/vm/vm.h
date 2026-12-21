@@ -79,10 +79,13 @@ typedef struct {
   char          dvd_name[50];
   char          dvd_serial[15];
   int           stopped;
+  int           pgc_post_depth;
   /* lets the owner of the machine take a link it follows itself */
   int         (*link_filter)(void *owner, link_t *link);
   void         *owner;
 } vm_t;
+
+#define MAX_PGC_POST_DEPTH 64
 
 /* magic number for seeking hops */
 #define HOP_SEEK 0x1000

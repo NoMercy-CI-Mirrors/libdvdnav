@@ -163,7 +163,15 @@ link_t play_PGC_post(vm_t *vm) {
     link_values.command = Exit;
     return link_values;
   }
-  return play_PGC(vm);
+  if(vm->pgc_post_depth >= MAX_PGC_POST_DEPTH) {
+    Log0(vm, "Too many consecutive PGCs without playable content");
+    link_values.command = Exit;
+    return link_values;
+  }
+  vm->pgc_post_depth++;
+  link_values = play_PGC(vm);
+  vm->pgc_post_depth--;
+  return link_values;
 }
 
 link_t play_PG(vm_t *vm) {
