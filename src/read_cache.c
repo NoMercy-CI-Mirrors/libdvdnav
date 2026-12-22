@@ -47,6 +47,13 @@
 /* all cache chunks must be memory aligned to allow use of raw devices */
 #define ALIGNMENT 2048
 
+/* Upper bound on a single prefetch request. A VOBU spans at most ~1 second of
+ * video, i.e. a few hundred sectors at peak DVD bitrate, so 1024 blocks (2 MiB)
+ * is well above any legitimate value.
+ * A larger request is simply not prefetched; the sector is still served by the
+ * direct DVDReadBlocks() miss path in dvdnav_read_cache_block(). */
+#define READ_CACHE_MAX_BLOCKS 1024
+
 #define READ_AHEAD_SIZE_MIN 4
 #define READ_AHEAD_SIZE_MAX 512
 
@@ -164,6 +171,9 @@ void dvdnav_pre_cache_blocks(read_cache_t *self, int sector, size_t block_count)
   if(!self->dvd_self->use_read_ahead)
     return;
 
+  if(block_count > READ_CACHE_MAX_BLOCKS)
+    block_count = READ_CACHE_MAX_BLOCKS;
+
   pthread_mutex_lock(&self->lock);
 
   /* find a free cache chunk that best fits the required size */
@@ -181,12 +191,18 @@ void dvdnav_pre_cache_blocks(read_cache_t *self, int sector, size_t block_count)
           (use == -1 || self->chunk[use].cache_malloc_size < self->chunk[i].cache_malloc_size))
         use = i;
     if (use >= 0) {
-      self->chunk[use].cache_buffer_base = realloc(self->chunk[use].cache_buffer_base,
+      uint8_t *base = realloc(self->chunk[use].cache_buffer_base,
         block_count * DVD_VIDEO_LB_LEN + ALIGNMENT);
-      self->chunk[use].cache_buffer =
-        (uint8_t *)(((uintptr_t)self->chunk[use].cache_buffer_base & ~((uintptr_t)(ALIGNMENT - 1))) + ALIGNMENT);
-      dprintf("pre_cache DVD read realloc happened\n");
-      self->chunk[use].cache_malloc_size = block_count;
+      if (!base) {
+        self->chunk[use].cache_valid = 0;
+        use = -1;
+      } else {
+        self->chunk[use].cache_buffer_base = base;
+        self->chunk[use].cache_buffer =
+          (uint8_t *)(((uintptr_t)base & ~((uintptr_t)(ALIGNMENT - 1))) + ALIGNMENT);
+        dprintf("pre_cache DVD read realloc happened\n");
+        self->chunk[use].cache_malloc_size = block_count;
+      }
     } else {
       /* we still haven't found a cache chunk, let's allocate a new one */
       for (i = 0; i < READ_CACHE_CHUNKS; i++)
@@ -199,13 +215,18 @@ void dvdnav_pre_cache_blocks(read_cache_t *self, int sector, size_t block_count)
          * Some DVDs I have seen venture to 450 blocks.
          * This is so that fewer realloc's happen if at all.
          */
-        self->chunk[i].cache_buffer_base =
+        uint8_t *base =
           malloc((block_count > 500 ? block_count : 500) * DVD_VIDEO_LB_LEN + ALIGNMENT);
-        self->chunk[i].cache_buffer =
-          (uint8_t *)(((uintptr_t)self->chunk[i].cache_buffer_base & ~((uintptr_t)(ALIGNMENT - 1))) + ALIGNMENT);
-        self->chunk[i].cache_malloc_size = block_count > 500 ? block_count : 500;
-        dprintf("pre_cache DVD read malloc %d blocks\n",
-          (block_count > 500 ? block_count : 500 ));
+        if (!base) {
+          use = -1;
+        } else {
+          self->chunk[i].cache_buffer_base = base;
+          self->chunk[i].cache_buffer =
+            (uint8_t *)(((uintptr_t)base & ~((uintptr_t)(ALIGNMENT - 1))) + ALIGNMENT);
+          self->chunk[i].cache_malloc_size = block_count > 500 ? block_count : 500;
+          dprintf("pre_cache DVD read malloc %d blocks\n",
+            (block_count > 500 ? block_count : 500 ));
+        }
       }
     }
   }
