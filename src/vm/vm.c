@@ -777,9 +777,21 @@ int vm_exec_cmd(vm_t *vm, const vm_cmd_t *cmd) {
 
 /* link processing */
 
+/* Upper bound for consecutive links processed without reaching PlayThis.
+ * Pre/post commands of an invalid disc can link PGCs in a cycle that never
+ * plays anything; valid discs need only a handful of hops. */
+#define MAX_LINK_CHAIN 1024
+
 static int process_command(vm_t *vm, link_t link_values) {
+  int links = 0;
 
   while(link_values.command != PlayThis) {
+
+    if(++links > MAX_LINK_CHAIN) {
+      Log1(vm, "Too many links without playback, stopping");
+      vm->stopped = 1;
+      return 0;
+    }
 
     if(vm->link_filter && vm->link_filter(vm->owner, &link_values))
       return 0;
