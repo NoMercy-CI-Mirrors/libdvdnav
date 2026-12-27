@@ -125,6 +125,32 @@ static dvdnav_status_t dvdnav_scan_admap(dvdnav_t *this, int32_t domain, uint32_
   return DVDNAV_STATUS_ERR;
 }
 
+/* Find the first and last cell of the current PGC or program.
+ * Returns 0 if the disc or a bogus link left no valid cells to look at. */
+static int dvdnav_cell_range(const dvdnav_t *this, const dvd_state_t *state,
+                             uint32_t *first_cell_nr, uint32_t *last_cell_nr) {
+  const pgc_t *pgc = state->pgc;
+
+  if(pgc == NULL || pgc->cell_playback == NULL)
+    return 0;
+
+  *first_cell_nr = 1;
+  *last_cell_nr = pgc->nr_of_cells;
+  if (this->pgc_based)
+    return 1;
+
+  if(pgc->program_map == NULL ||
+     state->pgN < 1 || state->pgN > pgc->nr_of_programs)
+    return 0;
+
+  /* Find start cell of program. */
+  *first_cell_nr = pgc->program_map[state->pgN-1];
+  /* Find end cell of program */
+  if(state->pgN < pgc->nr_of_programs)
+    *last_cell_nr = pgc->program_map[state->pgN] - 1;
+  return 1;
+}
+
 /* FIXME: right now, this function does not use the time tables but interpolates
    only the cell times */
 dvdnav_status_t dvdnav_time_search(dvdnav_t *this,
@@ -157,17 +183,10 @@ dvdnav_status_t dvdnav_time_search(dvdnav_t *this,
 
 
   this->cur_cell_time = 0;
-  if (this->pgc_based) {
-    first_cell_nr = 1;
-    last_cell_nr = state->pgc->nr_of_cells;
-  } else {
-    /* Find start cell of program. */
-    first_cell_nr = state->pgc->program_map[state->pgN-1];
-    /* Find end cell of program */
-    if(state->pgN < state->pgc->nr_of_programs)
-      last_cell_nr = state->pgc->program_map[state->pgN] - 1;
-    else
-      last_cell_nr = state->pgc->nr_of_cells;
+  if (!dvdnav_cell_range(this, state, &first_cell_nr, &last_cell_nr)) {
+    printerr("No cells in the current program.");
+    pthread_mutex_unlock(&this->vm_lock);
+    return DVDNAV_STATUS_ERR;
   }
 
   found = 0;
@@ -326,17 +345,10 @@ dvdnav_status_t dvdnav_sector_search(dvdnav_t *this,
   forward = target > current_pos;
 
   this->cur_cell_time = 0;
-  if (this->pgc_based) {
-    first_cell_nr = 1;
-    last_cell_nr = state->pgc->nr_of_cells;
-  } else {
-    /* Find start cell of program. */
-    first_cell_nr = state->pgc->program_map[state->pgN-1];
-    /* Find end cell of program */
-    if(state->pgN < state->pgc->nr_of_programs)
-      last_cell_nr = state->pgc->program_map[state->pgN] - 1;
-    else
-      last_cell_nr = state->pgc->nr_of_cells;
+  if (!dvdnav_cell_range(this, state, &first_cell_nr, &last_cell_nr)) {
+    printerr("No cells in the current program.");
+    pthread_mutex_unlock(&this->vm_lock);
+    return DVDNAV_STATUS_ERR;
   }
 
   found = 0;
@@ -635,7 +647,7 @@ dvdnav_status_t dvdnav_get_position(dvdnav_t *this, uint32_t *pos,
   }
 
   uint32_t cur_sector;
-  int32_t cell_nr, first_cell_nr, last_cell_nr;
+  uint32_t cell_nr, first_cell_nr, last_cell_nr;
   const cell_playback_t *cell;
   dvd_state_t *state;
 
@@ -663,17 +675,10 @@ dvdnav_status_t dvdnav_get_position(dvdnav_t *this, uint32_t *pos,
   /* Get current sector */
   cur_sector = this->vobu.vobu_start + this->vobu.blockN;
 
-  if (this->pgc_based) {
-    first_cell_nr = 1;
-    last_cell_nr = state->pgc->nr_of_cells;
-  } else {
-    /* Find start cell of program. */
-    first_cell_nr = state->pgc->program_map[state->pgN-1];
-    /* Find end cell of program */
-    if(state->pgN < state->pgc->nr_of_programs)
-      last_cell_nr = state->pgc->program_map[state->pgN] - 1;
-    else
-      last_cell_nr = state->pgc->nr_of_cells;
+  if (!dvdnav_cell_range(this, state, &first_cell_nr, &last_cell_nr)) {
+    printerr("No cells in the current program.");
+    pthread_mutex_unlock(&this->vm_lock);
+    return DVDNAV_STATUS_ERR;
   }
 
   *pos = -1;
@@ -682,7 +687,7 @@ dvdnav_status_t dvdnav_get_position(dvdnav_t *this, uint32_t *pos,
     cell = &(state->pgc->cell_playback[cell_nr-1]);
     if(cell->block_type == BLOCK_TYPE_ANGLE_BLOCK && cell->block_mode != BLOCK_MODE_FIRST_CELL)
         continue;
-    if (cell_nr == state->cellN) {
+    if ((int32_t)cell_nr == state->cellN) {
       /* the current sector is in this cell,
        * pos is length of PG up to here + sector's offset in this cell */
       *pos = *len + cur_sector - cell->first_sector;
@@ -719,6 +724,12 @@ dvdnav_status_t dvdnav_get_position_in_title(dvdnav_t *this,
 
   if (state->pgc->program_map == NULL) {
     printerr("Program map missing.");
+    return DVDNAV_STATUS_ERR;
+  }
+
+  if (state->pgc->cell_playback == NULL || state->pgc->nr_of_programs == 0 ||
+      state->pgc->nr_of_cells == 0) {
+    printerr("No cells in the current PGC.");
     return DVDNAV_STATUS_ERR;
   }
 
@@ -1119,7 +1130,6 @@ static int32_t dvdnav_cell_find(dvdnav_t *this, dvd_state_t *state,
   uint32_t cells_end = 0;
   uint32_t cell_idx = 0;
   const pgc_t *pgc = NULL;
-  int pgN = 0;
   const cell_playback_t *cell = NULL;
   int found = 0;
 
@@ -1132,19 +1142,9 @@ static int32_t dvdnav_cell_find(dvdnav_t *this, dvd_state_t *state,
   }
 
   /* get cells_bgn, cells_end */
-  if (this->pgc_based) {
-    cells_bgn = 1;
-    cells_end = cells_len;
-  }
-  else {
-    pgN = state->pgN;
-    cells_bgn = pgc->program_map[pgN - 1]; /* -1 b/c pgN is 1 based? */
-    if (pgN < pgc->nr_of_programs) {
-      cells_end = pgc->program_map[pgN] - 1;
-    }
-    else {
-      cells_end = cells_len;
-    }
+  if (!dvdnav_cell_range(this, state, &cells_bgn, &cells_end)) {
+    Log1(this, "no cells in the current program");
+    return 0;
   }
 
   /* search cells */
