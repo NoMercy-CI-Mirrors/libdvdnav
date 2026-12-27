@@ -208,7 +208,7 @@ int set_PGN(vm_t *vm) {
   int new_pgN = 0;
   int dummy, part = 0;
 
-  if ((vm->state).pgc == NULL)
+  if ((vm->state).pgc == NULL || (vm->state).pgc->program_map == NULL)
     return 0;
 
   while(new_pgN < (vm->state).pgc->nr_of_programs
