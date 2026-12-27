@@ -299,6 +299,11 @@ link_t play_Cell_post(vm_t *vm) {
     return play_PGC_post(vm);
   }
 
+  if((vm->state).cellN < 1 || (vm->state).cellN > (vm->state).pgc->nr_of_cells) {
+    /* A bogus link left us outside of the cells of this PGC */
+    return play_PGC_post(vm);
+  }
+
   cell = &(vm->state).pgc->cell_playback[(vm->state).cellN - 1];
 
   /* Still time is already taken care of before we get called. */
