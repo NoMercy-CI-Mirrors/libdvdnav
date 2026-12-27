@@ -874,7 +874,6 @@ static int process_command(vm_t *vm, link_t link_values) {
       /* BUTTON number:data1 */
       if(link_values.data1 != 0)
         vm->state.HL_BTNN_REG = link_values.data1 << 10;
-      assert(vm->state.pgc->next_pgc_nr != 0);
       if(set_PGCN(vm, vm->state.pgc->next_pgc_nr))
         link_values = play_PGC(vm);
       else
@@ -886,7 +885,6 @@ static int process_command(vm_t *vm, link_t link_values) {
       /* BUTTON number:data1 */
       if(link_values.data1 != 0)
         vm->state.HL_BTNN_REG = link_values.data1 << 10;
-      assert(vm->state.pgc->prev_pgc_nr != 0);
       if(set_PGCN(vm, vm->state.pgc->prev_pgc_nr))
         link_values = play_PGC(vm);
       else
@@ -898,7 +896,6 @@ static int process_command(vm_t *vm, link_t link_values) {
       /* BUTTON number:data1 */
       if(link_values.data1 != 0)
         vm->state.HL_BTNN_REG = link_values.data1 << 10;
-      assert(vm->state.pgc->goup_pgc_nr != 0);
       if(set_PGCN(vm, vm->state.pgc->goup_pgc_nr))
         link_values = play_PGC(vm);
       else
