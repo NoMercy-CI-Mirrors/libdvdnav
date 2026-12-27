@@ -1,0 +1,156 @@
+/*
+ * Copyright (C) 2026 VideoLAN
+ *
+ * This file is part of libdvdnav, a DVD navigation library.
+ *
+ * libdvdnav is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU Lesser General Public License as published
+ * by the Free Software Foundation; either version 2.1 of the License, or
+ * (at your option) any later version.
+ *
+ * libdvdnav is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with libdvdnav; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ */
+
+/* PGCs and links that a valid disc would not have must not be followed */
+
+#include <pthread.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <dvdread/ifo_types.h>
+#include <dvdread/ifo_read.h>
+
+#include "dvdnav/dvdnav.h"
+#include "vm/decoder.h"
+#include "vm/vm.h"
+#include "dvdnav_internal.h"
+
+#include "check.h"
+
+/* The tables are allocated so that the sanitizers see reads outside of them */
+static cell_playback_t *cells;
+static pgc_program_map_t *program_map;
+static vm_cmd_t pre_cmd;
+static pgc_command_tbl_t commands;
+static pgc_t pgc;
+static vmgi_mat_t vmgi_mat;
+static ifo_handle_t vmgi;
+static vm_t vm;
+
+static void setup(uint8_t sub, uint8_t op) {
+  memset(&pre_cmd, 0, sizeof(pre_cmd));
+  pre_cmd.bytes[0] = 0x20;
+  pre_cmd.bytes[1] = sub;
+  pre_cmd.bytes[7] = op;
+
+  memset(&commands, 0, sizeof(commands));
+  commands.nr_of_pre = 1;
+  commands.pre_cmds = &pre_cmd;
+
+  memset(&pgc, 0, sizeof(pgc));
+  pgc.nr_of_cells = 4;
+  pgc.nr_of_programs = 1;
+  pgc.cell_playback = cells;
+  pgc.program_map = program_map;
+  pgc.command_tbl = &commands;
+
+  memset(&vmgi, 0, sizeof(vmgi));
+  vmgi.ifo_format = IFO_VIDEO;
+  vmgi.vmgi_mat = &vmgi_mat;
+  vmgi.first_play_pgc = &pgc;
+
+  memset(&vm, 0, sizeof(vm));
+  vm.vmgi = &vmgi;
+  vm.state.domain = DVD_DOMAIN_FirstPlay;
+  vm.state.AGL_REG = 1;
+}
+
+static void check_searches(dvdnav_t *nav, const char *what) {
+  uint32_t pos, len;
+
+  check(dvdnav_time_search(nav, 0) == DVDNAV_STATUS_ERR, what);
+  check(dvdnav_jump_to_sector_by_time(nav, 0, JUMP_MODE_TIME_DEFAULT) == DVDNAV_STATUS_ERR, what);
+  check(dvdnav_get_position(nav, &pos, &len) == DVDNAV_STATUS_ERR, what);
+  check(dvdnav_sector_search(nav, 0, SEEK_SET) == DVDNAV_STATUS_ERR, what);
+}
+
+int main(void) {
+  static dvdnav_t nav;
+  uint32_t pos, len;
+
+  cells = calloc(4, sizeof(*cells));
+  program_map = calloc(1, sizeof(*program_map));
+  if(!cells || !program_map)
+    return 1;
+  for(int i = 0; i < 4; i++) {
+    cells[i].first_sector = 100 * i;
+    cells[i].last_sector = 100 * i + 99;
+  }
+  program_map[0] = 1;
+
+  setup(0x07, 2);
+  check(vm_start(&vm) == 1 && vm.state.cellN == 2, "LinkCN goes to a valid cell");
+  vm_get_next_cell(&vm);
+  check(!vm.stopped && vm.state.cellN == 3, "and playback goes on from there");
+
+  setup(0x07, 0);
+  vm_start(&vm);
+  vm_get_next_cell(&vm);
+  check(vm.stopped, "leaving cell 0 stops without a next PGC");
+
+  setup(0x07, 200);
+  vm_start(&vm);
+  vm_get_next_cell(&vm);
+  check(vm.stopped, "leaving a cell past the end stops without a next PGC");
+
+  setup(0x07, 2);
+  pgc.program_map = NULL;
+  check(vm_start(&vm) == 0, "LinkCN in a PGC without a program map stops");
+
+  setup(0x01, 0x0a);
+  check(vm_start(&vm) == 0, "LinkNextPGC without a next PGC stops");
+  setup(0x01, 0x0b);
+  check(vm_start(&vm) == 0, "LinkPrevPGC without a previous PGC stops");
+  setup(0x01, 0x0c);
+  check(vm_start(&vm) == 0, "LinkGoUpPGC without a go up PGC stops");
+
+  pthread_mutex_init(&nav.vm_lock, NULL);
+  nav.vm = &vm;
+  nav.started = 1;
+  setup(0x07, 2);
+  vm.state.pgc = &pgc;
+  nav.position_current.domain = vm.state.domain;
+
+  vm.state.cellN = 2;
+  vm.state.pgN = 1;
+  nav.vobu.vobu_start = 110;
+  check(dvdnav_get_position(&nav, &pos, &len) == DVDNAV_STATUS_OK && pos == 110 && len == 400,
+        "the position is found in a valid program");
+
+  vm.state.pgN = 200;
+  check_searches(&nav, "no search in a program past the end");
+  vm.state.pgN = 0;
+  check_searches(&nav, "no search in program 0");
+  vm.state.pgN = 1;
+  pgc.program_map = NULL;
+  check_searches(&nav, "no search without a program map");
+  pgc.program_map = program_map;
+  pgc.cell_playback = NULL;
+  check_searches(&nav, "no search without cells");
+  check(dvdnav_get_position_in_title(&nav, &pos, &len) == DVDNAV_STATUS_ERR,
+        "no position in the title without cells");
+
+  pthread_mutex_destroy(&nav.vm_lock);
+  free(program_map);
+  free(cells);
+  return fails != 0;
+}
