@@ -297,6 +297,11 @@ int dvdnav_answers(dvdnav_t *this, int call);
 
 void dvdnav_reset_state(dvdnav_t *this);
 
+/* reads the PCI and DSI of a block of DVD_VIDEO_LB_LEN bytes
+ * returns 1 if it is a NAV packet, 0 otherwise */
+int32_t dvdnav_decode_packet(dvdnav_t *this, uint8_t *p,
+                             dsi_t *nav_dsi, pci_t *nav_pci);
+
 /* converts a dvd_time_t to PTS ticks */
 DVDNAV_API int64_t dvdnav_convert_time(const dvd_time_t *time);
 

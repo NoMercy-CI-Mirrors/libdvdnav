@@ -518,8 +518,9 @@ int64_t dvdnav_convert_time(const dvd_time_t *time) {
  * Most of the code in here is copied from xine's MPEG demuxer
  * so any bugs which are found in that should be corrected here also.
  */
-static int32_t dvdnav_decode_packet(dvdnav_t *this, uint8_t *p,
-                                    dsi_t *nav_dsi, pci_t *nav_pci) {
+int32_t dvdnav_decode_packet(dvdnav_t *this, uint8_t *p,
+                             dsi_t *nav_dsi, pci_t *nav_pci) {
+  const uint8_t *end = p + DVD_VIDEO_LB_LEN;
   int32_t        bMpeg1 = 0;
   uint32_t       nHeaderLen;
   uint32_t       nPacketLen;
@@ -540,6 +541,10 @@ static int32_t dvdnav_decode_packet(dvdnav_t *this, uint8_t *p,
 
   if (p[3] == 0xbb) { /* program stream system header */
     nHeaderLen = (p[4] << 8) | p[5];
+    if ((size_t)(end - p) < 6 + nHeaderLen + 6 + PCI_BYTES) {
+      Log1(this, "demux error! system header of %u bytes", nHeaderLen);
+      return 0;
+    }
     p += 6 + nHeaderLen;
   }
 
@@ -568,13 +573,13 @@ static int32_t dvdnav_decode_packet(dvdnav_t *this, uint8_t *p,
       navRead_PCI(nav_pci, p+1);
     }
 
-    p += nPacketLen;
-
     /* We should now have a DSI packet. */
-    if(p[6] == 0x01) {
-      nPacketLen = p[4] << 8 | p[5];
-      p += 6;
-      navRead_DSI(nav_dsi, p+1);
+    if ((size_t)(end - p) >= nPacketLen + 6 + DSI_BYTES) {
+      p += nPacketLen;
+      if(p[6] == 0x01) {
+        p += 6;
+        navRead_DSI(nav_dsi, p+1);
+      }
     }
     return 1;
   }
