@@ -122,6 +122,8 @@ int main(void) {
   check(vm_start(&vm) == 0, "LinkPrevPGC without a previous PGC stops");
   setup(0x01, 0x0c);
   check(vm_start(&vm) == 0, "LinkGoUpPGC without a go up PGC stops");
+  setup(0x01, 0x09);
+  check(vm_start(&vm) == 0, "a PGC that links to itself stops");
 
   pthread_mutex_init(&nav.vm_lock, NULL);
   nav.vm = &vm;
