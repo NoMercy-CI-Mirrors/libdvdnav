@@ -216,6 +216,35 @@ static void check_searches(dvdnav_t *nav, const char *what) {
   check(dvdnav_sector_search(nav, 0, SEEK_SET) == DVDNAV_STATUS_ERR, what);
 }
 
+static void check_stream_numbers(dvdnav_t *nav) {
+  static ifo_handle_t vtsi;
+  audio_attr_t audio;
+  subp_attr_t spu;
+  DVDDomain_t domain = vm.state.domain;
+
+  vtsi.vtsi_mat = calloc(1, sizeof(*vtsi.vtsi_mat));
+  if(!vtsi.vtsi_mat)
+    exit(1);
+  vtsi.vtsi_mat->vts_audio_attr[7].lang_type = 1;
+  vtsi.vtsi_mat->vts_audio_attr[7].lang_code = 0x656e;
+  vtsi.vtsi_mat->vts_subp_attr[31].type = 1;
+  vtsi.vtsi_mat->vts_subp_attr[31].lang_code = 0x6465;
+  vm.vtsi = &vtsi;
+  vm.state.domain = DVD_DOMAIN_VTSTitle;
+
+  check(dvdnav_audio_stream_to_lang(nav, 7) == 0x656e, "the last audio stream has a language");
+  check(dvdnav_spu_stream_to_lang(nav, 31) == 0x6465, "and so has the last subpicture stream");
+  check(dvdnav_audio_stream_to_lang(nav, 8) == 0xffff && dvdnav_audio_stream_format(nav, 8) == 0xffff &&
+        dvdnav_audio_stream_channels(nav, 8) == 0xffff && dvdnav_spu_stream_to_lang(nav, 32) == 0xffff,
+        "streams past the last have nothing");
+  check(dvdnav_get_audio_attr(nav, 8, &audio) == DVDNAV_STATUS_ERR &&
+        dvdnav_get_spu_attr(nav, 32, &spu) == DVDNAV_STATUS_ERR, "nor any attributes");
+
+  free(vtsi.vtsi_mat);
+  vm.vtsi = NULL;
+  vm.state.domain = domain;
+}
+
 int main(void) {
   static dvdnav_t nav;
   uint32_t pos, len;
@@ -275,6 +304,8 @@ int main(void) {
   nav.vobu.vobu_start = 110;
   check(dvdnav_get_position(&nav, &pos, &len) == DVDNAV_STATUS_OK && pos == 110 && len == 400,
         "the position is found in a valid program");
+
+  check_stream_numbers(&nav);
 
   vm.state.pgN = 200;
   check_searches(&nav, "no search in a program past the end");

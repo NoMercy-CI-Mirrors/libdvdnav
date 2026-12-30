@@ -1313,6 +1313,10 @@ uint8_t dvdnav_get_video_format(dvdnav_t *this) {
   return retval;
 }
 
+/* the title set has attributes for this many streams */
+#define AUDIO_STREAMS 8
+#define SPU_STREAMS   32
+
 uint16_t dvdnav_audio_stream_to_lang(dvdnav_t *this, uint8_t stream) {
   if (!DVDNAV_ANSWERS(this, AUDIO_STREAM_TO_LANG))
     return 0xffff;
@@ -1322,6 +1326,11 @@ uint16_t dvdnav_audio_stream_to_lang(dvdnav_t *this, uint8_t stream) {
   if(!this->started) {
     printerr("Virtual DVD machine not started.");
     return -1;
+  }
+
+  if(stream >= AUDIO_STREAMS) {
+    printerr("Passed a stream number out of range.");
+    return 0xffff;
   }
 
   pthread_mutex_lock(&this->vm_lock);
@@ -1344,6 +1353,11 @@ uint16_t dvdnav_audio_stream_format(dvdnav_t *this, uint8_t stream) {
   if(!this->started) {
     printerr("Virtual DVD machine not started.");
     return -1; /* 0xffff */
+  }
+
+  if(stream >= AUDIO_STREAMS) {
+    printerr("Passed a stream number out of range.");
+    return 0xffff;
   }
 
   pthread_mutex_lock(&this->vm_lock);
@@ -1386,6 +1400,11 @@ uint16_t dvdnav_audio_stream_channels(dvdnav_t *this, uint8_t stream) {
     return -1; /* 0xffff */
   }
 
+  if(stream >= AUDIO_STREAMS) {
+    printerr("Passed a stream number out of range.");
+    return 0xffff;
+  }
+
   pthread_mutex_lock(&this->vm_lock);
   attr = vm_get_audio_attr(this->vm, stream);
   pthread_mutex_unlock(&this->vm_lock);
@@ -1402,6 +1421,11 @@ uint16_t dvdnav_spu_stream_to_lang(dvdnav_t *this, uint8_t stream) {
   if(!this->started) {
     printerr("Virtual DVD machine not started.");
     return -1;
+  }
+
+  if(stream >= SPU_STREAMS) {
+    printerr("Passed a stream number out of range.");
+    return 0xffff;
   }
 
   pthread_mutex_lock(&this->vm_lock);
@@ -1491,6 +1515,11 @@ dvdnav_status_t dvdnav_get_audio_attr(dvdnav_t *this, uint8_t audio_num, audio_a
     printerr("Virtual DVD machine not started.");
     return DVDNAV_STATUS_ERR;
   }
+  if(audio_num >= AUDIO_STREAMS) {
+    printerr("Passed a stream number out of range.");
+    return DVDNAV_STATUS_ERR;
+  }
+
   pthread_mutex_lock(&this->vm_lock);
   if (!this->vm->state.pgc) {
     printerr("No current PGC.");
@@ -1532,6 +1561,11 @@ dvdnav_status_t dvdnav_get_spu_attr(dvdnav_t *this, uint8_t audio_num, subp_attr
     printerr("Virtual DVD machine not started.");
     return DVDNAV_STATUS_ERR;
   }
+  if(audio_num >= SPU_STREAMS) {
+    printerr("Passed a stream number out of range.");
+    return DVDNAV_STATUS_ERR;
+  }
+
   pthread_mutex_lock(&this->vm_lock);
   if (!this->vm->state.pgc) {
     printerr("No current PGC.");
