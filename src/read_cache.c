@@ -80,9 +80,9 @@ struct read_cache_s {
   dvdnav_t           *dvd_self;
 };
 
-/*
+#ifndef READ_CACHE_TRACE
 #define READ_CACHE_TRACE 0
-*/
+#endif
 
 #ifdef __GNUC__
 # if READ_CACHE_TRACE
