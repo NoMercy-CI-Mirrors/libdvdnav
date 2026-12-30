@@ -79,6 +79,15 @@ static void walk(char *out, int steps) {
   }
 }
 
+/* the machine of the menu borrows the manager */
+static void reset(audio_nav_t *audio) {
+  if(audio->vm) {
+    audio->vm->vmgi = NULL;
+    vm_free_vm(audio->vm);
+  }
+  memset(audio, 0, sizeof(*audio));
+}
+
 int main(void) {
   char trace[2048] = "";
   pci_t pci;
@@ -133,7 +142,7 @@ int main(void) {
   check(!strcmp(trace, "B10 B11 B20 B30 B40 B10 B11 "),
         "pages run in order and the end of the chain starts the first page again");
 
-  memset(&audio, 0, sizeof(audio));
+  reset(&audio);
   audio.amgi = &amgi;
   audio.source = DVDNAV_DVDA_SOURCE_MENU;
   audio_menu_open_page(&audio, 3);
@@ -146,7 +155,7 @@ int main(void) {
   last_tbl.nr_of_pre = 1;
   last_tbl.pre_cmds = last_cmd;
   last_tbl.nr_of_post = 0;
-  memset(&audio, 0, sizeof(audio));
+  reset(&audio);
   audio.amgi = &amgi;
   audio.source = DVDNAV_DVDA_SOURCE_MENU;
   audio_menu_open_page(&audio, 3);
@@ -154,7 +163,7 @@ int main(void) {
   walk(trace, 1);
   check(strchr(trace, 'E') && !strchr(trace, 'B'), "a page that links to itself ends in an error");
 
-  memset(&audio, 0, sizeof(audio));
+  reset(&audio);
   audio.amgi = &amgi;
   audio.source = DVDNAV_DVDA_SOURCE_MENU;
   audio_menu_open_page(&audio, 1);
@@ -175,7 +184,7 @@ int main(void) {
   check(audio.button == 2 && audio.registers.SPRM[8] == (2 << 10),
         "the button of the link is selected");
 
-  memset(&audio, 0, sizeof(audio));
+  reset(&audio);
   audio.amgi = &amgi;
   audio.source = DVDNAV_DVDA_SOURCE_MENU;
   pgcs[1].goup_pgc_nr = 1;
@@ -187,5 +196,6 @@ int main(void) {
   pgcs[1].goup_pgc_nr = 9;
   check(!audio_menu_go_up(&audio) && audio.page == 2, "a go up page past the last is refused");
 
+  reset(&audio);
   return fails != 0;
 }
