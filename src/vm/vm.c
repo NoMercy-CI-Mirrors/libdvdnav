@@ -834,6 +834,9 @@ int vm_exec_cmd(vm_t *vm, const vm_cmd_t *cmd) {
  * plays anything; valid discs need only a handful of hops. */
 #define MAX_LINK_CHAIN 1024
 
+/* The comments below say from which domains the specification allows a link.
+ * It comes from the disc, so it may be used in others too. It is followed as
+ * long as its target exists. */
 static int process_command(vm_t *vm, link_t link_values) {
   int links = 0;
 
@@ -1034,7 +1037,6 @@ static int process_command(vm_t *vm, link_t link_values) {
       /* Link to Part of current Title Number:data1 */
       /* BUTTON number:data2 */
       /* PGC Pre-Commands are not executed */
-      assert(vm->state.domain == DVD_DOMAIN_VTSTitle);
       if(link_values.data2 != 0)
         vm->state.HL_BTNN_REG = link_values.data2 << 10;
       if(!set_VTS_PTT(vm, vm->state.vtsN, vm->state.VTS_TTN_REG, link_values.data1))
@@ -1073,7 +1075,6 @@ static int process_command(vm_t *vm, link_t link_values) {
       /* or the Video Manager domain (VMG) */
       /* Stop SPRM9 Timer */
       /* Set SPRM1 and SPRM2 */
-      assert(vm->state.domain == DVD_DOMAIN_VMGM || vm->state.domain == DVD_DOMAIN_FirstPlay); /* ?? */
       if(set_TT(vm, link_values.data1))
         link_values = play_PGC(vm);
       else
@@ -1086,7 +1087,6 @@ static int process_command(vm_t *vm, link_t link_values) {
       /* or the Video Title Set Domain(VTS) */
       /* Stop SPRM9 Timer */
       /* Set SPRM1 and SPRM2 */
-      assert(vm->state.domain == DVD_DOMAIN_VTSMenu || vm->state.domain == DVD_DOMAIN_VTSTitle); /* ?? */
       if(!set_VTS_TT(vm, vm->state.vtsN, link_values.data1))
         link_values.command = Exit;
       else
@@ -1099,7 +1099,6 @@ static int process_command(vm_t *vm, link_t link_values) {
       /* or the Video Title Set Domain(VTS) */
       /* Stop SPRM9 Timer */
       /* Set SPRM1 and SPRM2 */
-      assert(vm->state.domain == DVD_DOMAIN_VTSMenu || vm->state.domain == DVD_DOMAIN_VTSTitle); /* ?? */
       if(!set_VTS_PTT(vm, vm->state.vtsN, link_values.data1, link_values.data2))
         link_values.command = Exit;
       else
@@ -1111,7 +1110,6 @@ static int process_command(vm_t *vm, link_t link_values) {
       /* Only allowed from the VTS Menu Domain(VTSM) */
       /* or the Video Manager domain (VMG) */
       /* Stop SPRM9 Timer and any GPRM counters */
-      assert(vm->state.domain == DVD_DOMAIN_VMGM || vm->state.domain == DVD_DOMAIN_VTSMenu); /* ?? */
       if (!set_FP_PGC(vm)) {
         link_values.command = Exit;
         break;
@@ -1123,7 +1121,6 @@ static int process_command(vm_t *vm, link_t link_values) {
       /* Jump to Video Manager domain - Title Menu:data1 or any PGC in VMG */
       /* Allowed from anywhere except the VTS Title domain */
       /* Stop SPRM9 Timer and any GPRM counters */
-      assert(vm->state.domain != DVD_DOMAIN_VTSTitle); /* ?? */
       if(vm->vmgi == NULL || ifo_menu_pgci_ut(vm->vmgi) == NULL) {
         link_values.command = Exit;
         break;
@@ -1146,16 +1143,9 @@ static int process_command(vm_t *vm, link_t link_values) {
       vts_jump_t jump;
       int found;
 
-      if(link_values.data1 != 0) {
-          assert(vm->state.domain == DVD_DOMAIN_VTSMenu ||
-                  vm->state.domain == DVD_DOMAIN_VMGM || vm->state.domain == DVD_DOMAIN_FirstPlay); /* ?? */
-        /* Staying in the title set from VTSM happens on some discs like
-         * "Captain Scarlet & the Mysterons" or the German RC2 of "Anatomie". */
-        assert(link_values.data1 == vm->state.vtsN || vm->state.domain != DVD_DOMAIN_VTSMenu);
-      } else {
-        /*  This happens on 'The Fifth Element' region 2. */
-        assert(vm->state.domain == DVD_DOMAIN_VTSMenu);
-      }
+      /* 'The Fifth Element' region 2 uses title set 0. "Captain Scarlet & the
+       * Mysterons" and the German RC2 of "Anatomie" name the title set they
+       * are in. */
       found = vm_vts_jump_begin(vm, &jump, link_values.data1 != 0 ? link_values.data1 : vm->state.vtsN);
       if(found) {
         vm->state.domain = DVD_DOMAIN_VTSMenu;
@@ -1179,7 +1169,6 @@ static int process_command(vm_t *vm, link_t link_values) {
     case JumpSS_VMGM_PGC:
       /* set_PGCN:data1 */
       /* Stop SPRM9 Timer and any GPRM counters */
-      assert(vm->state.domain != DVD_DOMAIN_VTSTitle); /* ?? */
       if(vm->vmgi == NULL || ifo_menu_pgci_ut(vm->vmgi) == NULL) {
         link_values.command = Exit;
         break;
@@ -1194,9 +1183,9 @@ static int process_command(vm_t *vm, link_t link_values) {
 
     case CallSS_FP:
       /* set_RSMinfo:data1 */
-      assert(vm->state.domain == DVD_DOMAIN_VTSTitle); /* ?? */
       /* Must be called before domain is changed */
-      set_RSMinfo(vm, link_values.data1, /* We dont have block info */ 0);
+      if(vm->state.domain == DVD_DOMAIN_VTSTitle)
+        set_RSMinfo(vm, link_values.data1, /* We dont have block info */ 0);
       if (!set_FP_PGC(vm)) {
         link_values.command = Exit;
         break;
@@ -1207,13 +1196,13 @@ static int process_command(vm_t *vm, link_t link_values) {
     case CallSS_VMGM_MENU:
       /* set_MENU:data1 */
       /* set_RSMinfo:data2 */
-      assert(vm->state.domain == DVD_DOMAIN_VTSTitle); /* ?? */
       /* Must be called before domain is changed */
       if(vm->vmgi == NULL || ifo_menu_pgci_ut(vm->vmgi) == NULL) {
         link_values.command = Exit;
         break;
       }
-      set_RSMinfo(vm, link_values.data2, /* We dont have block info */ 0);
+      if(vm->state.domain == DVD_DOMAIN_VTSTitle)
+        set_RSMinfo(vm, link_values.data2, /* We dont have block info */ 0);
       vm->state.domain = DVD_DOMAIN_VMGM;
       if(!set_MENU(vm, link_values.data1)) {
         link_values.command = Exit;
@@ -1225,13 +1214,13 @@ static int process_command(vm_t *vm, link_t link_values) {
     case CallSS_VTSM:
       /* set_MENU:data1 */
       /* set_RSMinfo:data2 */
-      assert(vm->state.domain == DVD_DOMAIN_VTSTitle); /* ?? */
       /* Must be called before domain is changed */
       if(vm->vtsi == NULL || ifo_menu_pgci_ut(vm->vtsi) == NULL) {
         link_values.command = Exit;
         break;
       }
-      set_RSMinfo(vm, link_values.data2, /* We dont have block info */ 0);
+      if(vm->state.domain == DVD_DOMAIN_VTSTitle)
+        set_RSMinfo(vm, link_values.data2, /* We dont have block info */ 0);
       vm->state.domain = DVD_DOMAIN_VTSMenu;
       if(!set_MENU(vm, link_values.data1)) {
         link_values.command = Exit;
@@ -1243,13 +1232,13 @@ static int process_command(vm_t *vm, link_t link_values) {
     case CallSS_VMGM_PGC:
       /* set_PGC:data1 */
       /* set_RSMinfo:data2 */
-      assert(vm->state.domain == DVD_DOMAIN_VTSTitle); /* ?? */
       /* Must be called before domain is changed */
       if(vm->vmgi == NULL || ifo_menu_pgci_ut(vm->vmgi) == NULL) {
         link_values.command = Exit;
         break;
       }
-      set_RSMinfo(vm, link_values.data2, /* We dont have block info */ 0);
+      if(vm->state.domain == DVD_DOMAIN_VTSTitle)
+        set_RSMinfo(vm, link_values.data2, /* We dont have block info */ 0);
       vm->state.domain = DVD_DOMAIN_VMGM;
       if(!set_PGCN(vm, link_values.data1)) {
         link_values.command = Exit;

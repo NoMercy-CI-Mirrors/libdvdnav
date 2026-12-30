@@ -110,6 +110,46 @@ static void check_failed_jump(void) {
         "a failed jump leaves the VM where it was");
 }
 
+/* links are followed or stop the VM in domains that should not have them */
+static void check_link_domains(void) {
+  static const uint8_t links[][8] = {
+    { 0x20, 0x05, 0, 0, 0, 0, 0, 1 },    /* LinkPTTN 1 */
+    { 0x30, 0x03, 0, 0, 0, 1, 0, 0 },    /* JumpVTS_TT 1 */
+    { 0x30, 0x05, 0, 1, 0, 1, 0, 0 },    /* JumpVTS_PTT 1:1 */
+    { 0x30, 0x06, 0, 0, 0, 0x83, 0, 0 }, /* JumpSS VTSM, current title set */
+    { 0x30, 0x08, 0, 0, 0, 0x83, 0, 0 }, /* CallSS VTSM */
+    { 0x30, 0x06, 0, 0, 0, 0x42, 0, 0 }, /* JumpSS VMGM menu */
+    { 0x30, 0x06, 0, 1, 0, 0xc0, 0, 0 }, /* JumpSS VMGM PGC */
+  };
+  static const DVDDomain_t domains[] = {
+    DVD_DOMAIN_FirstPlay, DVD_DOMAIN_VTSTitle, DVD_DOMAIN_VMGM, DVD_DOMAIN_VTSMenu
+  };
+  vm_cmd_t cmd;
+
+  for(size_t d = 0; d < sizeof(domains) / sizeof(domains[0]); d++) {
+    for(size_t i = 0; i < sizeof(links) / sizeof(links[0]); i++) {
+      setup(0x07, 2);
+      vm.state.domain = domains[d];
+      vm.state.vtsN = -1;
+      vm.state.pgc = &pgc;
+      memcpy(cmd.bytes, links[i], sizeof(cmd.bytes));
+      vm_exec_cmd(&vm, &cmd);
+      check(vm.stopped, "a link to a domain without PGCs stops");
+    }
+  }
+
+  setup(0x07, 2);
+  vm.state.domain = DVD_DOMAIN_VMGM;
+  vm.state.pgc = &pgc;
+  vm.state.rsm_vtsN = 3;
+  vm.state.rsm_pgcN = 4;
+  memset(&cmd, 0, sizeof(cmd));
+  cmd.bytes[0] = 0x30;
+  cmd.bytes[1] = 0x08;                   /* CallSS FP */
+  check(vm_exec_cmd(&vm, &cmd) && vm.state.domain == DVD_DOMAIN_FirstPlay, "CallSS in a menu is followed");
+  check(vm.state.rsm_vtsN == 3 && vm.state.rsm_pgcN == 4, "and keeps the resume information of the title");
+}
+
 static void check_searches(dvdnav_t *nav, const char *what) {
   uint32_t pos, len;
 
@@ -162,6 +202,7 @@ int main(void) {
   check(vm_start(&vm) == 0, "a PGC that links to itself stops");
 
   check_failed_jump();
+  check_link_domains();
 
   pthread_mutex_init(&nav.vm_lock, NULL);
   nav.vm = &vm;
