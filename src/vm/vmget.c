@@ -47,7 +47,7 @@ int vm_get_current_menu(vm_t *vm, int *menuid) {
   int pgcn;
   pgcn = (vm->state).pgcN;
   pgcit = get_PGCIT(vm);
-  if(pgcit==NULL) return 0;
+  if(pgcit==NULL || pgcn < 1 || pgcn > pgcit->nr_of_pgci_srp) return 0;
   *menuid = pgcit->pgci_srp[pgcn - 1].entry_id & 0xf ;
   return 1;
 }
@@ -216,7 +216,7 @@ void vm_get_angle_info(vm_t *vm, int *current, int *num_avail) {
   if((vm->state).domain == DVD_DOMAIN_VTSTitle) {
     const title_info_t *title;
     /* TTN_REG does not always point to the correct title.. */
-    if((vm->state).TTN_REG > vm->vmgi->tt_srpt->nr_of_srpts)
+    if((vm->state).TTN_REG < 1 || (vm->state).TTN_REG > vm->vmgi->tt_srpt->nr_of_srpts)
       return;
     title = &vm->vmgi->tt_srpt->title[(vm->state).TTN_REG - 1];
     if(title->title_set_nr != (vm->state).vtsN ||

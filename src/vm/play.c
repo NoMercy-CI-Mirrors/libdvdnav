@@ -246,11 +246,13 @@ link_t play_Cell(vm_t *vm) {
       /* Loop and check each cell instead? So we don't get outside the block? */
       (vm->state).cellN += (vm->state).AGL_REG - 1;
 #ifdef DVDNAV_STRICT
-      assert((vm->state).cellN <= (vm->state).pgc->nr_of_cells);
+      assert((vm->state).cellN >= 1 && (vm->state).cellN <= (vm->state).pgc->nr_of_cells);
       assert((vm->state).pgc->cell_playback[(vm->state).cellN - 1].block_mode != 0);
       assert((vm->state).pgc->cell_playback[(vm->state).cellN - 1].block_type == 1);
 #else
-      if (!((vm->state).cellN <= (vm->state).pgc->nr_of_cells) ||
+      /* the disc can set AGL_REG to 0 */
+      if ((vm->state).cellN < 1 ||
+          !((vm->state).cellN <= (vm->state).pgc->nr_of_cells) ||
           !((vm->state).pgc->cell_playback[(vm->state).cellN - 1].block_mode != 0) ||
           !((vm->state).pgc->cell_playback[(vm->state).cellN - 1].block_type == 1)) {
         Log1(vm, "Invalid angle block");

@@ -167,6 +167,46 @@ static void check_shared_pgc(void) {
   check(set_PGCN(&vm, 1) && get_PGCN(&vm) == 1, "and so does the first");
 }
 
+/* numbers one below the first entry of a table */
+static void check_number_zero(void) {
+  static title_info_t *title;
+  static tt_srpt_t tt_srpt;
+  static pgcit_t pgcit;
+  static pgci_lu_t lu;
+  static pgci_ut_t pgci_ut;
+  int current, available, menu;
+
+  setup(0x07, 1);
+  cells[0].block_mode = 1;
+  cells[0].block_type = 1;
+  vm.state.AGL_REG = 0;
+  check(vm_start(&vm) == 1 && vm.state.cellN == 1, "angle 0 plays the first cell of the block");
+  cells[0].block_mode = 0;
+  cells[0].block_type = 0;
+
+  title = calloc(1, sizeof(*title));
+  if(!title)
+    exit(1);
+  tt_srpt.nr_of_srpts = 1;
+  tt_srpt.title = title;
+  vmgi.tt_srpt = &tt_srpt;
+  vm.state.domain = DVD_DOMAIN_VTSTitle;
+  vm.state.TTN_REG = 0;
+  vm_get_angle_info(&vm, &current, &available);
+  check(current == 1 && available == 1, "title 0 has one angle");
+  free(title);
+
+  lu.pgcit = &pgcit;
+  pgci_ut.nr_of_lus = 1;
+  pgci_ut.lu = &lu;
+  vmgi.pgci_ut = &pgci_ut;
+  vm.state.domain = DVD_DOMAIN_VMGM;
+  vm.state.pgcN = 0;
+  check(!vm_get_current_menu(&vm, &menu), "PGC 0 is no menu");
+  vm.state.pgcN = 1;
+  check(!vm_get_current_menu(&vm, &menu), "nor is one past the end");
+}
+
 static void check_searches(dvdnav_t *nav, const char *what) {
   uint32_t pos, len;
 
@@ -221,6 +261,7 @@ int main(void) {
   check_failed_jump();
   check_link_domains();
   check_shared_pgc();
+  check_number_zero();
 
   pthread_mutex_init(&nav.vm_lock, NULL);
   nav.vm = &vm;
