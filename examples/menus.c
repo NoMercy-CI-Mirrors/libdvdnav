@@ -29,7 +29,7 @@
 #define DVD_READ_CACHE 1
 
 /* which is the default language for menus/audio/subpictures? */
-#define DVD_LANGUAGE "en"
+static char dvd_language[] = "en";
 
 #ifdef _WIN32
 #define S_IRWXG 0
@@ -61,9 +61,9 @@ int main(int argc, char **argv) {
   }
 
   /* set the language */
-  if (dvdnav_menu_language_select(dvdnav, DVD_LANGUAGE) != DVDNAV_STATUS_OK ||
-      dvdnav_audio_language_select(dvdnav, DVD_LANGUAGE) != DVDNAV_STATUS_OK ||
-      dvdnav_spu_language_select(dvdnav, DVD_LANGUAGE) != DVDNAV_STATUS_OK) {
+  if (dvdnav_menu_language_select(dvdnav, dvd_language) != DVDNAV_STATUS_OK ||
+      dvdnav_audio_language_select(dvdnav, dvd_language) != DVDNAV_STATUS_OK ||
+      dvdnav_spu_language_select(dvdnav, dvd_language) != DVDNAV_STATUS_OK) {
     printf("Error on setting languages: %s\n", dvdnav_err_to_string(dvdnav));
   }
 
@@ -172,13 +172,13 @@ int main(int argc, char **argv) {
        * accordingly. */
       {
 	int32_t tt = 0, ptt = 0;
-	uint32_t pos, len;
+	uint32_t pos, title_len;
 	char input = '\0';
 
 	dvdnav_current_title_info(dvdnav, &tt, &ptt);
-	dvdnav_get_position(dvdnav, &pos, &len);
+	dvdnav_get_position(dvdnav, &pos, &title_len);
 	printf("Cell change: Title %d, Chapter %d\n", tt, ptt);
-	printf("At position %.0f%% inside the feature\n", 100 * (double)pos / (double)len);
+	printf("At position %.0f%% inside the feature\n", 100 * (double)pos / (double)title_len);
 
 	dump = 0;
 	if (tt_dump && tt != tt_dump)
