@@ -63,13 +63,8 @@ int set_VTS_TT(vm_t *vm, int vtsN, int vts_ttn) {
   return set_VTS_PTT(vm, vtsN, vts_ttn, 1);
 }
 
-int set_VTS_PTT(vm_t *vm, int vtsN, int vts_ttn, int part) {
+static int find_VTS_PTT(vm_t *vm, int vtsN, int vts_ttn, int part) {
   int pgcN, pgN, res;
-
-  /* Only once the title set is open: on failure the VM stays where it was. */
-  if (vtsN != (vm->state).vtsN)
-    if (!ifoOpenNewVTSI(vm, vm->dvd, vtsN))  /* Also sets (vm->state).vtsN */
-      return 0;
 
   (vm->state).domain = DVD_DOMAIN_VTSTitle;
 
@@ -96,6 +91,14 @@ int set_VTS_PTT(vm_t *vm, int vtsN, int vts_ttn, int part) {
   return res;
 }
 
+int set_VTS_PTT(vm_t *vm, int vtsN, int vts_ttn, int part) {
+  vts_jump_t jump;
+  int found = vm_vts_jump_begin(vm, &jump, vtsN) &&
+              find_VTS_PTT(vm, vtsN, vts_ttn, part);
+
+  return vm_vts_jump_end(vm, &jump, found);
+}
+
 int set_PROG(vm_t *vm, int tt, int pgcn, int pgn) {
   if (tt < 1 || tt > vm->vmgi->tt_srpt->nr_of_srpts)
     return 0;
@@ -103,13 +106,8 @@ int set_PROG(vm_t *vm, int tt, int pgcn, int pgn) {
                      vm->vmgi->tt_srpt->title[tt - 1].vts_ttn, pgcn, pgn);
 }
 
-int set_VTS_PROG(vm_t *vm, int vtsN, int vts_ttn, int pgcn, int pgn) {
+static int find_VTS_PROG(vm_t *vm, int vtsN, int vts_ttn, int pgcn, int pgn) {
   int pgcN, pgN, res, title, part = 0;
-
-  /* Only once the title set is open: on failure the VM stays where it was. */
-  if (vtsN != (vm->state).vtsN)
-    if (!ifoOpenNewVTSI(vm, vm->dvd, vtsN))  /* Also sets (vm->state).vtsN */
-      return 0;
 
   (vm->state).domain = DVD_DOMAIN_VTSTitle;
 
@@ -133,6 +131,14 @@ int set_VTS_PROG(vm_t *vm, int vtsN, int vts_ttn, int pgcn, int pgn) {
   vm_get_current_title_part(vm, &title, &part);
   (vm->state).PTTN_REG    = part;
   return res;
+}
+
+int set_VTS_PROG(vm_t *vm, int vtsN, int vts_ttn, int pgcn, int pgn) {
+  vts_jump_t jump;
+  int found = vm_vts_jump_begin(vm, &jump, vtsN) &&
+              find_VTS_PROG(vm, vtsN, vts_ttn, pgcn, pgn);
+
+  return vm_vts_jump_end(vm, &jump, found);
 }
 
 static int pgc_program_map_valid(const pgc_t *pgc) {

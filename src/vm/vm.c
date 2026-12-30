@@ -260,20 +260,12 @@ void vm_read_name(vm_t *vm, const char *device) {
     Log1(vm, "vm: the disc name was not read");
 }
 
-int ifoOpenNewVTSI(vm_t *vm, dvd_reader_t *dvd, int vtsN) {
-  ifo_handle_t *vtsi;
+static ifo_handle_t *open_vtsi(vm_t *vm, dvd_reader_t *dvd, int vtsN) {
+  ifo_handle_t *vtsi = ifoOpenVTSI(dvd, vtsN);
 
-  if(vm->state.vtsN == vtsN) {
-    return 1; /*  We already have it */
-  }
-
-  /* Read the new title set completely before closing the current one:
-   * when this fails, vtsi, vtsN and the pgc pointer into vtsi still
-   * belong together, and the caller can carry on or exit cleanly. */
-  vtsi = ifoOpenVTSI(dvd, vtsN);
   if(vtsi == NULL) {
     Log0(vm, "ifoOpenVTSI failed");
-    return 0;
+    return NULL;
   }
   if(!ifoRead_VTS_PTT_SRPT(vtsi)) {
     Log0(vm, "ifoRead_VTS_PTT_SRPT failed");
@@ -295,6 +287,26 @@ int ifoOpenNewVTSI(vm_t *vm, dvd_reader_t *dvd, int vtsN) {
     Log0(vm, "ifoRead_TITLE_VOBU_ADMAP vtsi failed");
     goto fail;
   }
+  return vtsi;
+
+fail:
+  ifoClose(vtsi);
+  return NULL;
+}
+
+int ifoOpenNewVTSI(vm_t *vm, dvd_reader_t *dvd, int vtsN) {
+  ifo_handle_t *vtsi;
+
+  if(vm->state.vtsN == vtsN) {
+    return 1; /*  We already have it */
+  }
+
+  /* Read the new title set completely before closing the current one:
+   * when this fails, vtsi, vtsN and the pgc pointer into vtsi still
+   * belong together, and the caller can carry on or exit cleanly. */
+  vtsi = open_vtsi(vm, dvd, vtsN);
+  if(vtsi == NULL)
+    return 0;
 
   if(vm->vtsi != NULL)
     ifoClose(vm->vtsi);
@@ -302,10 +314,33 @@ int ifoOpenNewVTSI(vm_t *vm, dvd_reader_t *dvd, int vtsN) {
   vm->state.vtsN = vtsN;
 
   return 1;
+}
 
-fail:
-  ifoClose(vtsi);
-  return 0;
+int vm_vts_jump_begin(vm_t *vm, vts_jump_t *jump, int vtsN) {
+  jump->vtsi  = vm->vtsi;
+  jump->state = vm->state;
+
+  if(vm->state.vtsN != vtsN) {
+    ifo_handle_t *vtsi = open_vtsi(vm, vm->dvd, vtsN);
+
+    if(vtsi == NULL)
+      return 0;
+    vm->vtsi = vtsi;
+    vm->state.vtsN = vtsN;
+  }
+  return vm->vtsi != NULL;
+}
+
+int vm_vts_jump_end(vm_t *vm, vts_jump_t *jump, int found) {
+  ifo_handle_t *unused = found ? jump->vtsi : vm->vtsi;
+
+  if(unused != NULL && jump->vtsi != vm->vtsi)
+    ifoClose(unused);
+  if(!found) {
+    vm->vtsi  = jump->vtsi;
+    vm->state = jump->state;
+  }
+  return found;
 }
 
 
@@ -420,7 +455,14 @@ int vm_reset(vm_t *vm, const char *dvdroot,
   vm->state.rsm_cellN          = 0;
   vm->state.rsm_blockN         = 0;
 
+  /* no title set is current now, and pgc may point into the one that was */
+  if(vm->vtsi) {
+    ifoClose(vm->vtsi);
+    vm->vtsi = NULL;
+  }
   vm->state.vtsN               = -1;
+  vm->state.pgc                = NULL;
+  vm->state.pgcN               = 0;
 
   vm->hop_channel                = 0;
 
@@ -940,12 +982,13 @@ static int process_command(vm_t *vm, link_t link_values) {
           break;
         }
 
-        if (!ifoOpenNewVTSI(vm, vm->dvd, vm->state.rsm_vtsN)) {
-          link_values.command = Exit;
-          break;
+        vts_jump_t rsm;
+        int resumed = vm_vts_jump_begin(vm, &rsm, vm->state.rsm_vtsN);
+        if (resumed) {
+          vm->state.domain = DVD_DOMAIN_VTSTitle;
+          resumed = set_PGCN(vm, vm->state.rsm_pgcN);
         }
-        vm->state.domain = DVD_DOMAIN_VTSTitle;
-        if (!set_PGCN(vm, vm->state.rsm_pgcN)) {
+        if (!vm_vts_jump_end(vm, &rsm, resumed)) {
           link_values.command = Exit;
           break;
         }
@@ -1093,50 +1136,45 @@ static int process_command(vm_t *vm, link_t link_values) {
       link_values = play_PGC(vm);
       break;
 
-    case JumpSS_VTSM:
+    case JumpSS_VTSM: {
       /* Jump to a menu in Video Title domain, */
       /* or to a Menu is the current VTS */
       /* Stop SPRM9 Timer and any GPRM counters */
-      /* ifoOpenNewVTSI:data1 */
+      /* title set:data1, 0 for the current one */
       /* VTS_TTN_REG:data2 */
       /* get_MENU:data3 */
+      vts_jump_t jump;
+      int found;
+
       if(link_values.data1 != 0) {
           assert(vm->state.domain == DVD_DOMAIN_VTSMenu ||
                   vm->state.domain == DVD_DOMAIN_VMGM || vm->state.domain == DVD_DOMAIN_FirstPlay); /* ?? */
-        if (link_values.data1 != vm->state.vtsN) {
-          /* the normal case */
-          assert(vm->state.domain != DVD_DOMAIN_VTSMenu);
-          if (!ifoOpenNewVTSI(vm, vm->dvd, link_values.data1)) {  /* Also sets vm->state.vtsN */
-            link_values.command = Exit;
-            break;
-          }
-        } else {
-          /* This happens on some discs like "Captain Scarlet & the Mysterons" or
-           * the German RC2 of "Anatomie" in VTSM. */
-        }
-
-        if(vm->vtsi == NULL || ifo_menu_pgci_ut(vm->vtsi) == NULL) {
-          link_values.command = Exit;
-          break;
-        }
-        vm->state.domain = DVD_DOMAIN_VTSMenu;
+        /* Staying in the title set from VTSM happens on some discs like
+         * "Captain Scarlet & the Mysterons" or the German RC2 of "Anatomie". */
+        assert(link_values.data1 == vm->state.vtsN || vm->state.domain != DVD_DOMAIN_VTSMenu);
       } else {
         /*  This happens on 'The Fifth Element' region 2. */
         assert(vm->state.domain == DVD_DOMAIN_VTSMenu);
       }
-      /*  I don't know what title is supposed to be used for. */
-      /*  Alien or Aliens has this != 1, I think. */
-      /* assert(link_values.data2 == 1); */
-      vm->state.VTS_TTN_REG = link_values.data2;
-      /* TTN_REG (SPRM4), VTS_TTN_REG (SPRM5), TT_PGCN_REG (SPRM6) are linked, */
-      /* so if one changes, the others must change to match it. */
-      vm->state.TTN_REG     = get_TT(vm, vm->state.vtsN, vm->state.VTS_TTN_REG);
-      if(!set_MENU(vm, link_values.data3)) {
+      found = vm_vts_jump_begin(vm, &jump, link_values.data1 != 0 ? link_values.data1 : vm->state.vtsN);
+      if(found) {
+        vm->state.domain = DVD_DOMAIN_VTSMenu;
+        /*  I don't know what title is supposed to be used for. */
+        /*  Alien or Aliens has this != 1, I think. */
+        /* assert(link_values.data2 == 1); */
+        vm->state.VTS_TTN_REG = link_values.data2;
+        /* TTN_REG (SPRM4), VTS_TTN_REG (SPRM5), TT_PGCN_REG (SPRM6) are linked, */
+        /* so if one changes, the others must change to match it. */
+        vm->state.TTN_REG     = get_TT(vm, vm->state.vtsN, vm->state.VTS_TTN_REG);
+        found = set_MENU(vm, link_values.data3);
+      }
+      if(!vm_vts_jump_end(vm, &jump, found)) {
         link_values.command = Exit;
         break;
       }
       link_values = play_PGC(vm);
       break;
+    }
 
     case JumpSS_VMGM_PGC:
       /* set_PGCN:data1 */

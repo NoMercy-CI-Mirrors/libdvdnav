@@ -32,6 +32,7 @@
 #include "dvdnav/dvdnav.h"
 #include "vm/decoder.h"
 #include "vm/vm.h"
+#include "vm/getset.h"
 #include "dvdnav_internal.h"
 
 #include "check.h"
@@ -72,6 +73,41 @@ static void setup(uint8_t sub, uint8_t op) {
   vm.vmgi = &vmgi;
   vm.state.domain = DVD_DOMAIN_FirstPlay;
   vm.state.AGL_REG = 1;
+}
+
+/* title set 1 with one title, whose only part is in a PGC that does not exist */
+static void check_failed_jump(void) {
+  static ptt_info_t ptt = { 7, 1 };
+  static ttu_t ttu = { 1, &ptt };
+  static vts_ptt_srpt_t vts_ptt_srpt;
+  static title_info_t title;
+  static tt_srpt_t tt_srpt;
+  static pgcit_t pgcit;
+  static ifo_handle_t vtsi;
+  dvd_state_t before;
+
+  title.title_set_nr = 1;
+  title.vts_ttn = 1;
+  tt_srpt.nr_of_srpts = 1;
+  tt_srpt.title = &title;
+  vts_ptt_srpt.nr_of_srpts = 1;
+  vts_ptt_srpt.title = &ttu;
+  vtsi.vts_ptt_srpt = &vts_ptt_srpt;
+  vtsi.vts_pgcit = &pgcit;
+
+  setup(0x07, 2);
+  vmgi.tt_srpt = &tt_srpt;
+  vm.state.domain = DVD_DOMAIN_VTSMenu;
+  vm.state.vtsN = 1;
+  vm.state.pgc = &pgc;
+  before = vm.state;
+  check(!set_VTS_PTT(&vm, 1, 1, 1), "no jump without a title set");
+  vm.vtsi = &vtsi;
+  check(!set_VTS_PTT(&vm, 1, 1, 1) && !set_VTS_PTT(&vm, 1, 2, 1), "no jump to a missing PGC or title");
+  check(!set_VTS_PROG(&vm, 1, 1, 7, 1), "no jump to a program of a missing PGC");
+  check(vm.vtsi == &vtsi && vm.state.domain == before.domain && vm.state.pgc == before.pgc &&
+        !memcmp(vm.state.registers.SPRM, before.registers.SPRM, sizeof(before.registers.SPRM)),
+        "a failed jump leaves the VM where it was");
 }
 
 static void check_searches(dvdnav_t *nav, const char *what) {
@@ -124,6 +160,8 @@ int main(void) {
   check(vm_start(&vm) == 0, "LinkGoUpPGC without a go up PGC stops");
   setup(0x01, 0x09);
   check(vm_start(&vm) == 0, "a PGC that links to itself stops");
+
+  check_failed_jump();
 
   pthread_mutex_init(&nav.vm_lock, NULL);
   nav.vm = &vm;

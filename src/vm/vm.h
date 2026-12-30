@@ -183,5 +183,19 @@ void vm_position_print(vm_t *vm, vm_position_t *position);
 
 int ifoOpenNewVTSI(vm_t *vm, dvd_reader_t *dvd, int vtsN);
 
+/* A jump that may lead into another title set. The current title set, which
+ * state.pgc can point into, stays open until the target is found:
+ * vm_vts_jump_begin() makes title set vtsN the current one, returns 0 if that
+ * is not possible. vm_vts_jump_end() must always follow. It closes the title
+ * set left if the target was found, and otherwise puts the VM back to where
+ * it was. It returns found. */
+typedef struct {
+  ifo_handle_t *vtsi;
+  dvd_state_t   state;
+} vts_jump_t;
+
+int vm_vts_jump_begin(vm_t *vm, vts_jump_t *jump, int vtsN);
+int vm_vts_jump_end(vm_t *vm, vts_jump_t *jump, int found);
+
 
 #endif /* LIBDVDNAV_VM_H */
