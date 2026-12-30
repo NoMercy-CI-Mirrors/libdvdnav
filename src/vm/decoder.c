@@ -108,7 +108,11 @@ static uint16_t eval_reg(command_t* command, uint8_t reg) {
     if ((reg & 0x1f) == 20) {
       fprintf(MSG_OUT, "libdvdnav: Suspected RCE Region Protection!!!\n");
     }
-    return command->registers->SPRM[reg & 0x1f]; /*  FIXME max 24 not 32 */
+    reg &= 0x1f;
+    /* there are fewer registers than numbers for them */
+    if (reg >= sizeof(command->registers->SPRM) / sizeof(command->registers->SPRM[0]))
+      return 0;
+    return command->registers->SPRM[reg];
   } else {
     return get_GPRM(command->registers, reg & 0x0f) ;
   }
@@ -560,6 +564,7 @@ static int32_t eval_system_set(command_t* command, int32_t cond, link_t *return_
 static void eval_set_op(command_t* command, int32_t op, int32_t reg, int32_t reg2, int32_t data) {
   static const int32_t shortmax = 0xffff;
   int32_t     tmp;
+  int64_t     product;
   switch(op) {
     case 1:
       set_GPRM(command->registers, reg, data);
@@ -579,9 +584,10 @@ static void eval_set_op(command_t* command, int32_t op, int32_t reg, int32_t reg
       set_GPRM(command->registers, reg, (uint16_t)tmp);
       break;
     case 5:
-      tmp = get_GPRM(command->registers, reg) * data;
-      if(tmp > shortmax) tmp = shortmax;
-      set_GPRM(command->registers, reg, (uint16_t)tmp);
+      /* 0xffff * 0xffff does not fit in an int32_t */
+      product = (int64_t)get_GPRM(command->registers, reg) * data;
+      if(product > shortmax) product = shortmax;
+      set_GPRM(command->registers, reg, (uint16_t)product);
       break;
     case 6:
       if (data != 0) {

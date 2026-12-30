@@ -125,6 +125,28 @@ int main(void) {
   vm_exec_cmd(&vm, &cmd);
   check(vm.state.pgN == 2 && vm.state.cellN == 3, "NextPG goes to the next program");
 
+  memset(&cmd, 0, sizeof(cmd));
+  cmd.bytes[0] = 0x75;                   /* gprm1 *= 0xffff */
+  cmd.bytes[3] = 1;
+  cmd.bytes[4] = 0xff;
+  cmd.bytes[5] = 0xff;
+  vm.state.registers.GPRM[1] = 0xffff;
+  vm_exec_cmd(&vm, &cmd);
+  check(vm.state.registers.GPRM[1] == 0xffff, "a product that is too large is limited");
+  cmd.bytes[4] = 0;
+  cmd.bytes[5] = 3;
+  vm.state.registers.GPRM[1] = 5;
+  vm_exec_cmd(&vm, &cmd);
+  check(vm.state.registers.GPRM[1] == 15, "a small one is not");
+
+  memset(&cmd, 0, sizeof(cmd));
+  cmd.bytes[0] = 0x61;                   /* gprm1 = sprm31 */
+  cmd.bytes[3] = 1;
+  cmd.bytes[5] = 0x80 | 31;
+  memset(vm.state.registers.GPRM, 0xff, sizeof(vm.state.registers.GPRM));
+  vm_exec_cmd(&vm, &cmd);
+  check(vm.state.registers.GPRM[1] == 0, "a system register that does not exist is 0");
+
   vm.state.registers.SPRM[8] = 0;
   cmd = link_cmd(0x01, 0x02);
   cmd.bytes[6] = 0x0c;
