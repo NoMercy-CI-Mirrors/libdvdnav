@@ -340,11 +340,14 @@ int get_PGCN(vm_t *vm) {
   pgcit = get_PGCIT(vm);
 
   if (pgcit) {
+    /* Several entries can share one PGC, only pgcN tells which one was used. */
+    if((vm->state).pgcN >= 1 && (vm->state).pgcN <= pgcit->nr_of_pgci_srp &&
+       pgcit->pgci_srp[(vm->state).pgcN - 1].pgc == (vm->state).pgc)
+      return (vm->state).pgcN;
+
     while(pgcN <= pgcit->nr_of_pgci_srp) {
-      if(pgcit->pgci_srp[pgcN - 1].pgc == (vm->state).pgc) {
-        assert((vm->state).pgcN == pgcN);
+      if(pgcit->pgci_srp[pgcN - 1].pgc == (vm->state).pgc)
         return pgcN;
-      }
       pgcN++;
     }
   }

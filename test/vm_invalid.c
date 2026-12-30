@@ -150,6 +150,23 @@ static void check_link_domains(void) {
   check(vm.state.rsm_vtsN == 3 && vm.state.rsm_pgcN == 4, "and keeps the resume information of the title");
 }
 
+/* libdvdread gives entries with the same start byte the same PGC */
+static void check_shared_pgc(void) {
+  static pgci_srp_t srp[2];
+  static pgcit_t pgcit;
+  static ifo_handle_t vtsi;
+
+  setup(0x07, 2);
+  srp[0].pgc = srp[1].pgc = &pgc;
+  pgcit.nr_of_pgci_srp = 2;
+  pgcit.pgci_srp = srp;
+  vtsi.vts_pgcit = &pgcit;
+  vm.vtsi = &vtsi;
+  vm.state.domain = DVD_DOMAIN_VTSTitle;
+  check(set_PGCN(&vm, 2) && get_PGCN(&vm) == 2, "the second entry of a shared PGC keeps its number");
+  check(set_PGCN(&vm, 1) && get_PGCN(&vm) == 1, "and so does the first");
+}
+
 static void check_searches(dvdnav_t *nav, const char *what) {
   uint32_t pos, len;
 
@@ -203,6 +220,7 @@ int main(void) {
 
   check_failed_jump();
   check_link_domains();
+  check_shared_pgc();
 
   pthread_mutex_init(&nav.vm_lock, NULL);
   nav.vm = &vm;
