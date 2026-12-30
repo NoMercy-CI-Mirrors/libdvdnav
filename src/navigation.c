@@ -427,6 +427,12 @@ dvdnav_status_t dvdnav_go_up(dvdnav_t *this) {
   }
 
   retval = vm_jump_up(this->vm);
+  if (retval) {
+    /* leave the still frame of the menu left behind, as a jump does */
+    this->cur_cell_time = 0;
+    this->position_current.still = 0;
+    this->vm->hop_channel++;
+  }
   pthread_mutex_unlock(&this->vm_lock);
 
   return retval ? DVDNAV_STATUS_OK : DVDNAV_STATUS_ERR;

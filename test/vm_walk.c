@@ -18,6 +18,7 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
+#include <pthread.h>
 #include <stdio.h>
 #include <stdint.h>
 #include <string.h>
@@ -27,6 +28,7 @@
 #include "dvdnav/dvdnav.h"
 #include "vm/decoder.h"
 #include "vm/vm.h"
+#include "dvdnav_internal.h"
 
 #include "check.h"
 
@@ -38,6 +40,39 @@ static vm_cmd_t link_cmd(uint8_t sub, uint8_t op) {
   out.bytes[1] = sub;
   out.bytes[7] = op;
   return out;
+}
+
+static void check_go_up(vm_t *vm, pgc_t *above) {
+  static dvdnav_t nav;
+  static pgci_srp_t srp;
+  static pgcit_t pgcit;
+  static pgci_lu_t lu;
+  static pgci_ut_t pgci_ut;
+  static ifo_handle_t vmgi;
+  static pgc_t menu;
+
+  srp.pgc = above;
+  pgcit.nr_of_pgci_srp = 1;
+  pgcit.pgci_srp = &srp;
+  lu.pgcit = &pgcit;
+  pgci_ut.nr_of_lus = 1;
+  pgci_ut.lu = &lu;
+  vmgi.ifo_format = IFO_VIDEO;
+  vmgi.pgci_ut = &pgci_ut;
+  vm->vmgi = &vmgi;
+  vm->state.domain = DVD_DOMAIN_VMGM;
+  vm->state.pgc = &menu;
+  vm->hop_channel = 1;
+  pthread_mutex_init(&nav.vm_lock, NULL);
+  nav.vm = vm;
+  nav.position_current.still = 0xff;
+
+  check(dvdnav_go_up(&nav) == DVDNAV_STATUS_ERR && nav.position_current.still == 0xff,
+        "a menu without a go up PGC stays in its still frame");
+  menu.goup_pgc_nr = 1;
+  check(dvdnav_go_up(&nav) == DVDNAV_STATUS_OK && vm->state.pgc == above, "go up leads to the other menu");
+  check(nav.position_current.still == 0 && vm->hop_channel == 2, "and leaves the still frame");
+  pthread_mutex_destroy(&nav.vm_lock);
 }
 
 int main(void) {
@@ -95,6 +130,8 @@ int main(void) {
   cmd.bytes[6] = 0x0c;
   vm_exec_cmd(&vm, &cmd);
   check(vm.state.registers.SPRM[8] == (3 << 10), "a link with a button selects that button");
+
+  check_go_up(&vm, &pgc);
 
   return fails != 0;
 }
