@@ -466,10 +466,10 @@ int vm_reset(vm_t *vm, const char *dvdroot,
 
   vm->hop_channel                = 0;
 
-  /* save target callbacks */
+  /* save target callbacks, a reset without a new device keeps the ones in use */
   if(stream_cb)
       vm->streamcb = *stream_cb;
-  else
+  else if(dvdroot)
       vm->streamcb = (dvdnav_stream_cb) { NULL, NULL, NULL };
 
   /* bind local callbacks */
