@@ -115,9 +115,12 @@ dvdnav_status_t dvdnav_dup(dvdnav_t **dest, dvdnav_t *src) {
   if (this->audio)
     vm_read_name(this->vm, this->audio->path);
 
-  this->path = strdup(src->path);
-  if (!this->path)
-    goto fail;
+  /* a stream has no path */
+  if (src->path) {
+    this->path = strdup(src->path);
+    if (!this->path)
+      goto fail;
+  }
 
   /* Start the read-ahead cache. */
   this->cache = dvdnav_read_cache_new(this);
@@ -130,8 +133,12 @@ dvdnav_status_t dvdnav_dup(dvdnav_t **dest, dvdnav_t *src) {
 fail:
     printerr("Error initialising the DVD VM.");
     pthread_mutex_destroy(&this->vm_lock);
+    /* a copied VM shares the reader and the VMG with src */
+    if (this->audio)
+      vm_free_vm(this->vm);
+    else if (this->vm)
+      vm_free_copy(this->vm);
     audio_nav_close(this->audio);
-    vm_free_vm(this->vm);
     free(this->path);
     free(this);
     return DVDNAV_STATUS_ERR;

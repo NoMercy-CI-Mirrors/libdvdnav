@@ -73,6 +73,7 @@ int main(void) {
   dvdnav_stream_cb stream = { stream_seek, stream_read, NULL };
   uint8_t block[DVD_VIDEO_LB_LEN];
   int32_t event = -1, len = -1;
+  dvdnav_t *dup = NULL;
 
   if(!nav)
     return 1;
@@ -101,6 +102,11 @@ int main(void) {
         "stopping gives a stop event");
   check(dvdnav_get_next_block(nav, block, &event, &len) == DVDNAV_STATUS_OK && event == DVDNAV_HIGHLIGHT,
         "the first cell is played again after a stop");
+
+  vm.state.domain = DVD_DOMAIN_VMGM;
+  check(dvdnav_dup(&dup, nav) == DVDNAV_STATUS_OK && dup && !dup->path, "a stream can be duplicated");
+  if(dup)
+    dvdnav_free_dup(dup);
 
   pthread_mutex_destroy(&nav->vm_lock);
   if(nav->cache)
