@@ -58,16 +58,21 @@ int main(void) {
   static pgc_t pgc = {
     .nr_of_programs = 1, .nr_of_cells = 1, .program_map = program_map, .cell_playback = &cell
   };
+  static pgci_srp_t srp = { .entry_id = 0x82, .pgc = &pgc };
+  static pgcit_t pgcit = { .nr_of_pgci_srp = 1, .pgci_srp = &srp };
+  static pgci_lu_t lu = { .lang_code = ('e' << 8) | 'n', .pgcit = &pgcit };
+  static pgci_ut_t pgci_ut = { .nr_of_lus = 1, .lu = &lu };
   static vmgi_mat_t vmgi_mat;
   static tt_srpt_t tt_srpt;
   static ifo_handle_t vmgi = {
     .ifo_format = IFO_VIDEO, .vmgi_mat = &vmgi_mat, .first_play_pgc = &pgc,
-    .tt_srpt = &tt_srpt
+    .pgci_ut = &pgci_ut, .tt_srpt = &tt_srpt
   };
   static vm_t vm;
   dvdnav_t *nav = calloc(1, sizeof(*nav));
   dvdnav_stream_cb stream = { stream_seek, stream_read, NULL };
   uint8_t block[DVD_VIDEO_LB_LEN];
+  int32_t event = -1, len = -1;
 
   if(!nav)
     return 1;
@@ -85,6 +90,17 @@ int main(void) {
   check(vm.dvdstreamcb.pf_seek && vm.dvdstreamcb.pf_read &&
         vm.dvdstreamcb.pf_seek(&vm, 0) == 0 && vm.dvdstreamcb.pf_read(&vm, block, 1) == 1 &&
         seeks == 1 && reads == 1, "and is still read through its callbacks");
+
+  /* played up to the end of the first cell and stopped there */
+  check(vm_start(&vm), "the VM starts");
+  vm_position_get(&vm, &nav->position_current);
+  nav->started = 1;
+  nav->vobu.vobu_next = SRI_END_OF_CELL;
+  check(dvdnav_stop(nav) == DVDNAV_STATUS_OK &&
+        dvdnav_get_next_block(nav, block, &event, &len) == DVDNAV_STATUS_OK && event == DVDNAV_STOP,
+        "stopping gives a stop event");
+  check(dvdnav_get_next_block(nav, block, &event, &len) == DVDNAV_STATUS_OK && event == DVDNAV_HIGHLIGHT,
+        "the first cell is played again after a stop");
 
   pthread_mutex_destroy(&nav->vm_lock);
   if(nav->cache)

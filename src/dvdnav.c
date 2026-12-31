@@ -787,7 +787,10 @@ dvdnav_status_t dvdnav_get_next_cache_block(dvdnav_t *this, uint8_t **buf,
   if(this->vm->stopped) {
     vm_stop(this->vm);
     (*event) = DVDNAV_STOP;
-    this->started = 0;
+    /* Whatever starts next plays from the beginning. If the old position
+     * stayed, a restart into the same cell would look as if it had been
+     * played already. */
+    dvdnav_reset_state(this);
     pthread_mutex_unlock(&this->vm_lock);
     return DVDNAV_STATUS_OK;
   }
